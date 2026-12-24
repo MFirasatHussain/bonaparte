@@ -2,7 +2,7 @@
   "name": "bonaparte",
   "displayName": "Bonaparte",
   "description": "A coding agent in your sidebar, powered by a local Ollama model.",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "publisher": "local-dev",
   "private": true,
   "repository": {
@@ -71,7 +71,10 @@
         "command": "bonaparte.open",
         "title": "Open Chat",
         "category": "Bonaparte",
-        "icon": "$(terminal)"
+        "icon": {
+          "light": "media/hat-light.svg",
+          "dark": "media/hat-dark.svg"
+        }
       }
     ],
     "menus": {
