@@ -1,0 +1,115 @@
+{
+  "name": "local-code-agent",
+  "displayName": "Local Code Agent",
+  "description": "A coding agent in your sidebar, powered by a local Ollama model.",
+  "version": "0.1.2",
+  "publisher": "local-dev",
+  "private": true,
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "categories": [
+    "AI",
+    "Chat"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "The agent can read and edit workspace files."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "localAgent",
+          "title": "Local Code Agent",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "localAgent": [
+        {
+          "id": "localAgent.chat",
+          "name": "Chat",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "localAgent.newChat",
+        "title": "New Chat",
+        "category": "Local Code Agent",
+        "icon": "$(add)"
+      },
+      {
+        "command": "localAgent.open",
+        "title": "Open Chat",
+        "category": "Local Code Agent",
+        "icon": "$(terminal)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "localAgent.newChat",
+          "when": "view == localAgent.chat",
+          "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "localAgent.open",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Local Code Agent",
+      "properties": {
+        "localAgent.model": {
+          "type": "string",
+          "default": "qwen3.5:4b",
+          "description": "Ollama model to use. It must support tool calls."
+        },
+        "localAgent.baseUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:11434",
+          "scope": "machine",
+          "description": "Address of the Ollama server. Your code is sent here."
+        },
+        "localAgent.contextLength": {
+          "type": "number",
+          "default": 16384,
+          "minimum": 8192,
+          "description": "Context size in tokens. Larger values may spill out of GPU memory and run slower."
+        },
+        "localAgent.maxSteps": {
+          "type": "number",
+          "default": 15,
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Most model replies allowed for one request."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -w -p .",
+    "test": "tsc -p . && node --test test/unit.test.mjs",
+    "package": "node scripts/release.mjs --no-install",
+    "release": "node scripts/release.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^3.9.2",
+    "typescript": "^5.5.0"
+  }
+}
