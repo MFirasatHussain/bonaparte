@@ -1,8 +1,8 @@
 {
-  "name": "local-code-agent",
-  "displayName": "Local Code Agent",
+  "name": "bonaparte",
+  "displayName": "Bonaparte",
   "description": "A coding agent in your sidebar, powered by a local Ollama model.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "local-dev",
   "private": true,
   "engines": {
@@ -26,16 +26,16 @@
     "viewsContainers": {
       "secondarySidebar": [
         {
-          "id": "localAgent",
-          "title": "Local Code Agent",
+          "id": "bonaparte",
+          "title": "Bonaparte",
           "icon": "media/icon.svg"
         }
       ]
     },
     "views": {
-      "localAgent": [
+      "bonaparte": [
         {
-          "id": "localAgent.chat",
+          "id": "bonaparte.chat",
           "name": "Chat",
           "type": "webview"
         }
@@ -43,54 +43,54 @@
     },
     "commands": [
       {
-        "command": "localAgent.newChat",
+        "command": "bonaparte.newChat",
         "title": "New Chat",
-        "category": "Local Code Agent",
+        "category": "Bonaparte",
         "icon": "$(add)"
       },
       {
-        "command": "localAgent.open",
+        "command": "bonaparte.open",
         "title": "Open Chat",
-        "category": "Local Code Agent",
+        "category": "Bonaparte",
         "icon": "$(terminal)"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "localAgent.newChat",
-          "when": "view == localAgent.chat",
+          "command": "bonaparte.newChat",
+          "when": "view == bonaparte.chat",
           "group": "navigation"
         }
       ],
       "editor/title": [
         {
-          "command": "localAgent.open",
+          "command": "bonaparte.open",
           "group": "navigation"
         }
       ]
     },
     "configuration": {
-      "title": "Local Code Agent",
+      "title": "Bonaparte",
       "properties": {
-        "localAgent.model": {
+        "bonaparte.model": {
           "type": "string",
           "default": "qwen3.5:4b",
           "description": "Ollama model to use. It must support tool calls."
         },
-        "localAgent.baseUrl": {
+        "bonaparte.baseUrl": {
           "type": "string",
           "default": "http://127.0.0.1:11434",
           "scope": "machine",
           "description": "Address of the Ollama server. Your code is sent here."
         },
-        "localAgent.contextLength": {
+        "bonaparte.contextLength": {
           "type": "number",
           "default": 16384,
           "minimum": 8192,
           "description": "Context size in tokens. Larger values may spill out of GPU memory and run slower."
         },
-        "localAgent.maxSteps": {
+        "bonaparte.maxSteps": {
           "type": "number",
           "default": 15,
           "minimum": 1,

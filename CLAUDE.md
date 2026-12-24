@@ -1,4 +1,4 @@
-# Local Code Agent
+# Bonaparte
 
 A VS Code extension that runs a coding agent on a local Ollama model. See README.md for the code layout.
 

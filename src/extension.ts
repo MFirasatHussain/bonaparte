@@ -4,10 +4,10 @@ import { Agent, readMap } from './agent';
 import { listModels } from './ollama';
 import { Host } from './tools';
 
-const DIFF_SCHEME = 'local-agent-diff';
+const DIFF_SCHEME = 'bonaparte-diff';
 
 function settings() {
-  const c = vscode.workspace.getConfiguration('localAgent');
+  const c = vscode.workspace.getConfiguration('bonaparte');
   return {
     model: c.get<string>('model', 'qwen3.5:4b'),
     baseUrl: c.get<string>('baseUrl', 'http://127.0.0.1:11434'),
@@ -195,10 +195,10 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
 export function activate(context: vscode.ExtensionContext) {
   const chat = new ChatView(context.extensionUri);
   context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider('localAgent.chat', chat, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.window.registerWebviewViewProvider('bonaparte.chat', chat, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.workspace.registerTextDocumentContentProvider(DIFF_SCHEME, chat),
-    vscode.commands.registerCommand('localAgent.newChat', () => chat.newChat()),
-    vscode.commands.registerCommand('localAgent.open', () => vscode.commands.executeCommand('localAgent.chat.focus')),
+    vscode.commands.registerCommand('bonaparte.newChat', () => chat.newChat()),
+    vscode.commands.registerCommand('bonaparte.open', () => vscode.commands.executeCommand('bonaparte.chat.focus')),
     { dispose: () => chat.stop() },
   );
   return { chat };

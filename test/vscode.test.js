@@ -7,7 +7,7 @@ const path = require('node:path');
 exports.run = async () => {
   const log = [];
   try {
-    const { chat } = await vscode.extensions.getExtension('local-dev.local-code-agent').activate();
+    const { chat } = await vscode.extensions.getExtension('local-dev.bonaparte').activate();
     const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
     const file = path.join(root, 'src', 'math.ts');
     const original = fs.readFileSync(file, 'utf8');
@@ -27,7 +27,7 @@ exports.run = async () => {
       const timer = setTimeout(() => reject(new Error('the chat panel never loaded')), 15000);
       chat.onDidPost(m => { if (m.type === 'model') { clearTimeout(timer); resolve(); } });
     });
-    await vscode.commands.executeCommand('localAgent.open');
+    await vscode.commands.executeCommand('bonaparte.open');
     await ready;
 
     const prompt = 'The add function returns the wrong result. Find it and fix it.';

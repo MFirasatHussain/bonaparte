@@ -65,7 +65,7 @@ export function fitContext(history: Message[], maxChars: number): Message[] {
   for (let i = 0; i < lastTool && total() > maxChars; i++) {
     if (kept[i].role === 'tool') kept[i] = { ...kept[i], content: '[Old output removed to save space. Call the tool again if you need it.]' };
   }
-  if (total() > maxChars) throw new Error('This request is too long for the context size. Start a new chat, or raise localAgent.contextLength.');
+  if (total() > maxChars) throw new Error('This request is too long for the context size. Start a new chat, or raise bonaparte.contextLength.');
   return kept;
 }
 
