@@ -1,4 +1,4 @@
-// Runs inside VS Code against the real model: Fast, or Strong if LCA_STRONG is its model file. See README.md.
+// Runs inside VS Code against the real model: Fast, or Strong if LCA_STRONG is its model file. See docs/DEVELOPMENT.md.
 const vscode = require('vscode');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

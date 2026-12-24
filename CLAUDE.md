@@ -1,6 +1,6 @@
 # Bonaparte
 
-A VS Code extension that runs a coding agent on a local Ollama model. See README.md for the code layout.
+A VS Code extension that runs a coding agent on a local Ollama model. See docs/DEVELOPMENT.md for the code layout.
 
 After changing the extension:
 

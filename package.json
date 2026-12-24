@@ -5,6 +5,25 @@
   "version": "0.1.9",
   "publisher": "local-dev",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MFirasatHussain/bonaparte.git"
+  },
+  "homepage": "https://github.com/MFirasatHussain/bonaparte#readme",
+  "bugs": {
+    "url": "https://github.com/MFirasatHussain/bonaparte/issues"
+  },
+  "keywords": [
+    "ollama",
+    "local llm",
+    "ai agent",
+    "coding assistant",
+    "offline"
+  ],
+  "galleryBanner": {
+    "color": "#141414",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.106.0"
   },
