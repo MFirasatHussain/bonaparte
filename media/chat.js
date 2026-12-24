@@ -6,6 +6,7 @@ let busy = false;
 let reply; // { element, text } for the reply being streamed
 let drawing; // Pending animation frame for that reply
 let tool;
+let plan; // The element with the checklist of the current request
 let slowTimer;
 
 // ---- Building blocks. Everything from the model or the project is inserted as text, never as HTML. ----
@@ -21,16 +22,23 @@ const ICONS = {
   info: 'M8 14.25A6.25 6.25 0 1 0 8 1.75a6.25 6.25 0 0 0 0 12.5ZM8 7.25v3.75M8 5v.01',
   copy: 'M5.75 5.75h7.5v7.5h-7.5zM10.25 5.75v-3h-7.5v7.5h3',
   chevron: 'M6 4l4 4-4 4',
+  compact: 'M8 1.75v4M5.75 3.75 8 6l2.25-2.25M8 14.25v-4M5.75 12.25 8 10l2.25 2.25M2.75 8h10.5',
+  think: 'M6 12.25h4M6.75 14.25h2.5M8 1.75a4.25 4.25 0 0 0-2.5 7.7c.4.3.5.6.5 1v.3h4v-.3c0-.4.1-.7.5-1A4.25 4.25 0 0 0 8 1.75Z',
+  mic: 'M8 10.25a2.25 2.25 0 0 0 2.25-2.25V4a2.25 2.25 0 0 0-4.5 0v4A2.25 2.25 0 0 0 8 10.25ZM3.75 7.75a4.25 4.25 0 0 0 8.5 0M8 12v2.25M5.75 14.25h4.5',
+  run: 'M5 3.25v9.5l7.5-4.75L5 3.25Z',
+  list: 'M2.5 4.25l1 1 1.75-2M2.5 9.75l1 1 1.75-2M7.75 4.5h5.75M7.75 10h5.75',
   send: 'M8 13V3.25M3.75 7.5 8 3.25l4.25 4.25',
   stop: 'M4.5 4.5h7v7h-7z',
+  dot: 'M8 10.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5Z',
   chip: 'M4.25 4.25h7.5v7.5h-7.5zM6.25 1.75v2.5M9.75 1.75v2.5M6.25 11.75v2.5M9.75 11.75v2.5M1.75 6.25h2.5M1.75 9.75h2.5M11.75 6.25h2.5M11.75 9.75h2.5',
   map: 'M1.75 3.75 6 2.25l4 1.5 4.25-1.5v10L10 13.75l-4-1.5-4.25 1.5v-10ZM6 2.25v10M10 3.75v10',
+  hat: 'M1 20C5 24 9 21 12 16 15 10 19 5 24 5s9 5 12 11c3 5 7 8 11 4 1 10-6 16-13 15-3-2-6-3-10-3s-7 1-10 3C7 36 0 30 1 20ZM31 14.5a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2ZM31 16.6a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM30 23h2l1.6 7.2-2-.8Z', // Napoleon's bicorne
   agent: 'M2.75 2.75h10.5a1 1 0 0 1 1 1v8.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1v-8.5a1 1 0 0 1 1-1ZM4.75 6 6.75 8l-2 2M8.5 10.25h2.75',
 };
 
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('viewBox', name === 'hat' ? '0 4 48 32' : '0 0 16 16');
   svg.setAttribute('class', `icon ${name}`);
   svg.setAttribute('aria-hidden', 'true');
   const path = document.createElementNS(svg.namespaceURI, 'path');
@@ -124,8 +132,16 @@ function endReply() {
 
 function setStatus(text) {
   clearTimeout(slowTimer);
-  $('status').textContent = text;
-  $('status').hidden = !text;
+  $('status').classList.toggle('marching', !!text); // It stands still while it waits for the user.
+  if ($('status-text').textContent !== text) $('status-text').textContent = text;
+}
+
+/** The hat on the message box greets each request. */
+function tipHat() {
+  const hat = $('status').querySelector('.hat');
+  hat.classList.remove('tip');
+  hat.getBoundingClientRect(); // Lets the animation start again.
+  hat.classList.add('tip');
 }
 
 const TOOLS = {
@@ -134,27 +150,69 @@ const TOOLS = {
   read_file: ['file', 'Read'],
   edit_file: ['edit', 'Edit'],
   create_file: ['add', 'New file'],
+  check: ['run', 'Ran check:'],
 };
 
 const handlers = {
   model: m => {
-    $('model').replaceChildren(icon('chip'), make('span', '', m.name));
+    $('model').hidden = false;
+    $('model').dataset.strong = m.strong ? 'yes' : '';
+    $('model').replaceChildren(icon('chip'), make('span', '', m.strong ? 'Strong' : 'Fast'));
+    $('model').title = m.strong
+      ? `Strong: ${m.name}. Better at harder requests, but slower, and other programs may slow down while it runs. It closes after 5 idle minutes. Click for Fast.`
+      : `Fast: ${m.name}. Good for questions and small edits. Click for Strong, which is better at harder requests but slower and uses nearly all free memory.`;
     $('map').hidden = !m.map;
-    $('map').replaceChildren(icon('map'), make('span', '', m.map === 'cut' ? 'CONTEXT.md (start only)' : 'CONTEXT.md'));
-    $('map').title = m.map === 'cut' ? 'The project map is too long, so only the first 4,000 characters are used.' : 'The project map is sent with every request.';
+    $('make-map').hidden = m.map !== 'none';
+    $('map').replaceChildren(icon('map'), make('span', '', { none: 'Add map', cut: 'CONTEXT.md (start only)', full: 'CONTEXT.md' }[m.map] ?? ''));
+    $('map').title = {
+      none: 'Have the model write CONTEXT.md, a short map of your project that helps it find the right file. You approve it before it is saved.',
+      cut: 'CONTEXT.md, the project map, is too long, so only the first 4,000 characters are used. Click to have the model update it.',
+      full: 'CONTEXT.md, the project map, is sent with every request. Click to have the model update it.',
+    }[m.map] ?? '';
+    $('map').setAttribute('aria-label', m.map === 'none' ? 'Add a project map' : 'Update the project map, CONTEXT.md');
   },
-  clear: () => { reply = tool = undefined; log.replaceChildren(); setStatus(''); input.focus(); },
-  user: m => { add(make('div', 'user', m.text)); log.scrollTop = log.scrollHeight; },
+  clear: () => { reply = tool = plan = undefined; log.replaceChildren(); setStatus(''); $('usage').hidden = true; input.focus(); },
+  usage: m => {
+    const percent = Math.min(100, Math.round((m.used / m.limit) * 100));
+    $('usage').hidden = false;
+    $('usage').replaceChildren(icon('compact'), `${percent}%`);
+    $('usage').title = `The chat uses ${percent}% of the space the model has. Old tool output is removed when it's full. Click to compact the chat now.`;
+    $('usage').setAttribute('aria-label', `${percent}% of context used. Compact the chat`);
+  },
+  voice: m => {
+    const on = m.state === 'on';
+    $('mic').classList.toggle('on', on);
+    $('mic').setAttribute('aria-pressed', on);
+    $('mic').title = on ? 'Finish, and put the text in the message box' : 'Speak';
+    if (m.text) { input.value = input.value.trim() ? `${input.value.trimEnd()} ${m.text}` : m.text; }
+    if (!on) input.focus();
+  },
+  compact: m => {
+    if (m.state === 'start') { endReply(); setStatus('Compacting the chat…'); return; }
+    setStatus('');
+    add(make('div', 'notice', icon('compact'), make('span', '', 'Earlier messages were shortened to notes for the model. You can still read them here.')));
+  },
+  user: m => { plan = undefined; add(make('div', 'user', m.text)); log.scrollTop = log.scrollHeight; tipHat(); },
   busy: m => {
     busy = m.busy;
+    if (!busy) tool?.classList.remove('running');
     $('send').hidden = busy;
     $('stop').hidden = !busy;
+    $('model').disabled = $('map').disabled = busy;
     if (!busy) { setStatus(''); endReply(); }
   },
   waiting: () => {
     endReply();
-    setStatus('Thinking…');
-    slowTimer = setTimeout(() => setStatus('Loading the model. The first time can take a minute or two; stopping starts it over.'), 8000);
+    setStatus('Marching…');
+    slowTimer = setTimeout(() => setStatus($('model').dataset.strong ? 'Still marching… Strong takes longer, mostly to read files.' : 'Loading the model. The first time can take a minute or two; stopping starts it over.'), 8000);
+  },
+  starting: () => setStatus('Starting the strong model. This can take a minute or so.'),
+  thinking: () => setStatus('Planning the campaign…'),
+  think: m => {
+    $('think').hidden = false;
+    $('think').setAttribute('aria-pressed', m.on);
+    $('think').replaceChildren(icon('think'), make('span', '', 'Think'));
+    $('think').title = m.on ? 'On: the model reasons before each step. Slower, but better at harder requests.' : 'Off: faster replies. Turn on for harder requests.';
   },
   text: m => {
     setStatus('Writing…');
@@ -167,10 +225,11 @@ const handlers = {
     setStatus('Working…');
     const [name, label] = TOOLS[m.name] ?? ['agent', m.name];
     const summary = make('summary', '', icon(name), make('span', 'tool-name', `${label} `, make('span', 'detail', m.detail)), icon('chevron'));
-    tool = add(make('details', 'tool', summary));
+    tool = add(make('details', 'tool running', summary));
   },
   toolEnd: m => update(() => {
     tool.append(make('pre', '', m.output));
+    tool.classList.remove('running');
     if (m.ok) return;
     tool.classList.add('failed');
     tool.querySelector('.tool-name').append(' (failed)');
@@ -187,11 +246,35 @@ const handlers = {
     card.dataset.path = m.path;
     log.scrollTop = log.scrollHeight;
   },
+  approveCheck: m => {
+    setStatus('');
+    const decide = approved => () => vscode.postMessage({ type: 'decide', id: m.id, approved });
+    const card = add(make('div', 'approval',
+      make('div', 'approval-title', icon('run'), make('span', '', 'Run ', make('strong', '', m.path), ' to test the fix?')),
+      make('pre', 'check', m.check),
+      make('p', '', "This check, any corrected version of it and the fixes run in a temporary copy of your project. They can't change your files, start programs or use the network."),
+      make('div', 'buttons', button('primary', 'check', 'Run it', decide(true)), button('secondary', 'cross', "Don't run", decide(false)))));
+    card.dataset.id = m.id;
+    card.dataset.path = m.path;
+    card.dataset.check = 'yes';
+    log.scrollTop = log.scrollHeight;
+  },
+  plan: m => update(() => {
+    endReply();
+    plan ??= log.appendChild(make('section', 'plan'));
+    const done = m.steps.filter(s => s.state === 'done' || s.state === 'skipped').length;
+    const steps = m.steps.map(s => {
+      const item = make('li', s.state, icon({ done: 'check', skipped: 'cross', doing: 'chevron', todo: 'dot' }[s.state]), make('div', '', make('span', 'detail', s.file), make('p', '', s.change)));
+      item.setAttribute('aria-label', `${s.file}: ${{ done: 'done', skipped: 'not changed', doing: 'in progress', todo: 'to do' }[s.state]}`);
+      return item;
+    });
+    plan.replaceChildren(make('div', 'plan-title', icon('list'), make('span', '', 'Plan'), make('span', 'count', `${done} of ${m.steps.length}`)), make('ol', '', ...steps));
+  }),
   decided: m => {
     const card = [...log.querySelectorAll('.approval')].find(c => c.dataset.id === m.id);
     if (!card) return;
     card.className = `decided ${m.approved ? 'approved' : 'rejected'}`;
-    card.replaceChildren(icon(m.approved ? 'check' : 'cross'), make('span', '', m.approved ? 'You approved the change to ' : 'Rejected the change to ', make('span', 'detail', card.dataset.path)));
+    card.replaceChildren(icon(m.approved ? 'hat' : 'cross'), make('span', '', card.dataset.check ? (m.approved ? 'You let the check run on ' : 'Not running ') : m.approved ? 'You approved the change to ' : 'Rejected the change to ', make('span', 'detail', card.dataset.path)));
   },
 };
 
@@ -206,18 +289,33 @@ $('form').addEventListener('submit', e => {
   vscode.postMessage({ type: 'ask', text });
   input.value = '';
 });
+input.addEventListener('input', () => { if (input.value) vscode.postMessage({ type: 'typing' }); });
 input.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); }
 });
+$('usage').addEventListener('click', () => { if (!busy) vscode.postMessage({ type: 'compact' }); });
+$('map').addEventListener('click', () => { if (!busy) vscode.postMessage({ type: 'map' }); });
 $('stop').addEventListener('click', () => vscode.postMessage({ type: 'stop' }));
 
+$('think').addEventListener('click', () => vscode.postMessage({ type: 'think', on: $('think').getAttribute('aria-pressed') !== 'true' }));
+$('model').addEventListener('click', () => vscode.postMessage({ type: 'strength', strong: !$('model').dataset.strong }));
+$('mic').addEventListener('click', () => vscode.postMessage({ type: 'voice' }));
+
+$('mic').append(icon('mic'));
 $('send').append(icon('send'));
 $('stop').append(icon('stop'));
-$('logo').append(icon('agent'));
+$('logo').append(icon('hat'));
+$('status').prepend(icon('hat'));
+$('status').firstChild.addEventListener('animationend', e => e.currentTarget.classList.remove('tip'));
 for (const [name, text] of [
   ['folder', 'Explain how this project works'],
   ['file', 'Explain the file I have open'],
   ['search', 'Look for bugs in the file I have open'],
 ]) $('ideas').append(button('idea', name, text, () => { input.value = text; input.focus(); }));
+const makeMap = button('idea', 'map', 'Create a project map', () => $('map').click());
+makeMap.id = 'make-map';
+makeMap.hidden = true;
+makeMap.title = 'Writes CONTEXT.md, which helps the model find the right file';
+$('ideas').append(makeMap);
 
 vscode.postMessage({ type: 'ready' });

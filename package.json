@@ -2,7 +2,7 @@
   "name": "bonaparte",
   "displayName": "Bonaparte",
   "description": "A coding agent in your sidebar, powered by a local Ollama model.",
-  "version": "0.1.5",
+  "version": "0.1.9",
   "publisher": "local-dev",
   "private": true,
   "engines": {
@@ -78,6 +78,22 @@
           "default": "qwen3.5:4b",
           "description": "Ollama model to use. It must support tool calls."
         },
+        "bonaparte.strength": {
+          "type": "string",
+          "enum": [
+            "fast",
+            "strong"
+          ],
+          "default": "fast",
+          "scope": "machine",
+          "description": "Fast uses the Ollama model. Strong runs the larger model file from bonaparte.strongModel, which is slower and uses nearly all free memory. The button in the chat changes this too."
+        },
+        "bonaparte.strongModel": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Path of the GGUF file for Strong. If the model has several parts, choose the first. The options are tuned for Qwen4 35B-A3B at 2 bits, with 6 GB of graphics memory and 16 GB of RAM."
+        },
         "bonaparte.baseUrl": {
           "type": "string",
           "default": "http://127.0.0.1:11434",
@@ -90,9 +106,19 @@
           "minimum": 8192,
           "description": "Context size in tokens. Larger values may spill out of GPU memory and run slower."
         },
+        "bonaparte.think": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let the model reason before each step. Takes about twice as long, but does better at harder requests. The Think button in the chat changes this too."
+        },
+        "bonaparte.plan": {
+          "type": "boolean",
+          "default": false,
+          "description": "Experimental, and not shown to help yet. Sort each request first. Changes in several files get a checklist and are done one file at a time. Fixes for wrong results are tested on a copy of the project, after you agree to run it."
+        },
         "bonaparte.maxSteps": {
           "type": "number",
-          "default": 15,
+          "default": 25,
           "minimum": 1,
           "maximum": 50,
           "description": "Most model replies allowed for one request."
@@ -103,7 +129,7 @@
   "scripts": {
     "compile": "tsc -p .",
     "watch": "tsc -w -p .",
-    "test": "tsc -p . && node --test test/unit.test.mjs",
+    "test": "tsc -p . && node --test test/unit.test.mjs test/harness.test.mjs test/engine.test.mjs",
     "package": "node scripts/release.mjs --no-install",
     "release": "node scripts/release.mjs"
   },

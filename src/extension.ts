@@ -1,8 +1,11 @@
 import { randomBytes } from 'node:crypto';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { Agent, readMap } from './agent';
-import { listModels } from './ollama';
+import { Agent, AgentConfig, AgentEvents, mapPrompt, readMap } from './agent';
+import { Engine, STRONG_CONTEXT } from './engine';
+import { listModels, preload, unload } from './ollama';
 import { Host } from './tools';
+import { Voice } from './voice';
 
 const DIFF_SCHEME = 'bonaparte-diff';
 
@@ -12,7 +15,11 @@ function settings() {
     model: c.get<string>('model', 'qwen3.5:4b'),
     baseUrl: c.get<string>('baseUrl', 'http://127.0.0.1:11434'),
     contextLength: Math.max(8192, c.get<number>('contextLength', 16384)),
-    maxSteps: Math.max(1, c.get<number>('maxSteps', 15)),
+    maxSteps: Math.max(1, c.get<number>('maxSteps', 25)),
+    think: c.get<boolean>('think', false),
+    plan: c.get<boolean>('plan', false),
+    strong: c.get<string>('strength', 'fast') === 'strong',
+    strongModel: c.get<string>('strongModel', '').trim(),
   };
 }
 
@@ -22,11 +29,20 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
   private running?: { abort: AbortController; done: Promise<void> };
   private readonly approvals = new Map<string, (approved: boolean) => void>();
   private readonly diffs = new Map<string, string>();
+  private errorsBefore = new Map<string, string>();
+  private errorsAtStart = new Map<string, string>();
+  private warmedAt = 0;
+  private thinkingShown = false;
   private nextId = 1;
   private readonly posted = new vscode.EventEmitter<any>();
   readonly onDidPost = this.posted.event;
+  readonly voice = new Voice((state, text) => this.post({ type: 'voice', state, text }), text => this.post({ type: 'notice', text }));
 
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  readonly engine: Engine;
+
+  constructor(private readonly extensionUri: vscode.Uri, storage: vscode.Uri) {
+    this.engine = new Engine(path.join(storage.fsPath, 'engine.json'), why => this.post({ type: 'notice', text: why }));
+  }
 
   // ---- Chat panel ----
 
@@ -39,20 +55,21 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     const src = (file: string) => view.webview.asWebviewUri(vscode.Uri.joinPath(media, file));
     view.webview.html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${view.webview.cspSource}; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${view.webview.cspSource}; font-src ${view.webview.cspSource}; script-src 'nonce-${nonce}';">
 <link rel="stylesheet" href="${src('chat.css')}"></head>
 <body>
 <main id="log" aria-live="polite"></main>
 <section id="welcome">
   <div id="logo"></div>
-  <h2>What are we working on?</h2>
-  <p>The model runs on your own PC, and you approve every file change before it's saved.</p>
+  <h2>Bonaparte</h2>
+  <p>What are we conquering today?</p>
+  <p class="promise">Runs on your own PC. You approve every change.</p>
   <div id="ideas"></div>
 </section>
-<div id="status" role="status" hidden></div>
+<div id="status"><span id="status-text" role="status"></span></div>
 <form id="form">
   <textarea id="input" rows="2" aria-label="Message" placeholder="Ask about your code, or ask for a change"></textarea>
-  <div class="bar"><span id="model" class="chip"></span><span id="map" class="chip" hidden></span><button id="stop" type="button" class="round secondary" title="Stop" aria-label="Stop" hidden></button><button id="send" type="submit" class="round" title="Send (Enter)" aria-label="Send"></button></div>
+  <div class="bar"><button id="model" type="button" class="ghost" hidden></button><button id="map" type="button" class="ghost" hidden></button><button id="usage" type="button" class="ghost" hidden></button><button id="think" type="button" class="ghost" aria-pressed="false" hidden></button><button id="mic" type="button" class="round ghost" title="Speak" aria-label="Speak" aria-pressed="false"></button><button id="stop" type="button" class="round secondary" title="Stop" aria-label="Stop" hidden></button><button id="send" type="submit" class="round" title="Send (Enter)" aria-label="Send"></button></div>
 </form>
 <script nonce="${nonce}" src="${src('markdown.js')}"></script>
 <script nonce="${nonce}" src="${src('chat.js')}"></script>
@@ -67,21 +84,30 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
   receive(m: any) {
     if (m.type === 'ready') void this.checkOllama();
     else if (m.type === 'ask') void this.ask(String(m.text));
+    else if (m.type === 'typing') void this.warmUp();
+    else if (m.type === 'think') void this.setThink(m.on === true);
+    else if (m.type === 'strength') void this.setStrength(m.strong === true);
+    else if (m.type === 'voice') void this.voice.toggle();
+    else if (m.type === 'map') void this.makeMap();
+    else if (m.type === 'compact') void this.compact();
     else if (m.type === 'stop') this.stop();
     else if (m.type === 'decide') this.approvals.get(m.id)?.(m.approved === true);
   }
 
-  /** Reads the project map and shows under the message box whether one is in use. */
-  private async loadMap(model: string): Promise<string | undefined> {
+  /** Reads the project map and shows under the message box whether there is one. */
+  private async loadMap(): Promise<string | undefined> {
+    const { model, strong, strongModel } = settings();
     const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     const map = root ? await readMap(root, this) : undefined;
-    this.post({ type: 'model', name: model, map: map && (map.cut ? 'cut' : 'full') });
+    this.post({ type: 'model', strong, name: strong ? path.basename(strongModel) : model, map: root && (!map ? 'none' : map.cut ? 'cut' : 'full') });
     return map?.text;
   }
 
   async checkOllama() {
-    const { baseUrl, model } = settings();
-    await this.loadMap(model);
+    const { baseUrl, model, think, strong } = settings();
+    this.post({ type: 'think', on: think });
+    await this.loadMap();
+    if (strong) return; // Ollama isn't needed, and the engine checks its own files when it starts.
     try {
       const models = await listModels(baseUrl);
       if (!models.includes(model) && !models.includes(`${model}:latest`)) {
@@ -90,6 +116,52 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     } catch {
       this.post({ type: 'notice', text: `Can't reach Ollama at ${baseUrl}. Start the Ollama app.` });
     }
+  }
+
+  /** Loads the model when the user starts to type, which hides most of the wait before the first reply. */
+  private async warmUp() {
+    if (this.running || Date.now() - this.warmedAt < 60_000) return;
+    this.warmedAt = Date.now();
+    const { baseUrl, model, contextLength, strong } = settings();
+    try {
+      if (strong) return (await this.connect(AbortSignal.timeout(300_000))).release();
+      await preload(baseUrl, model, contextLength, AbortSignal.timeout(300_000));
+    } catch {
+      // The request itself will show what is wrong.
+    }
+  }
+
+  /** Tells the panel once per reply that the model is loaded and working. */
+  private showThinking() {
+    if (this.thinkingShown) return;
+    this.thinkingShown = true;
+    this.post({ type: 'thinking' });
+  }
+
+  private async setThink(on: boolean) {
+    await vscode.workspace.getConfiguration('bonaparte').update('think', on, vscode.ConfigurationTarget.Global);
+    this.post({ type: 'think', on: settings().think });
+  }
+
+  /** Starts the strong model if it isn't running. Fast is closed first, because both don't fit in memory. */
+  private connect(signal: AbortSignal) {
+    const { baseUrl, model, strongModel } = settings();
+    return this.engine.use(strongModel, signal, () => unload(baseUrl, model).catch(() => {})); // Without Ollama there is nothing to close.
+  }
+
+  /** Switches between the small model in Ollama and the large one. */
+  async setStrength(strong: boolean) {
+    if (this.running) return;
+    const config = vscode.workspace.getConfiguration('bonaparte');
+    if (strong && !settings().strongModel) {
+      const picked = await vscode.window.showOpenDialog({ title: 'Choose the model file for Strong (the first one, if it has several parts)', openLabel: 'Use this model', filters: { 'GGUF models': ['gguf'] } });
+      if (!picked) return;
+      await config.update('strongModel', picked[0].fsPath, vscode.ConfigurationTarget.Global);
+    }
+    await config.update('strength', strong ? 'strong' : 'fast', vscode.ConfigurationTarget.Global);
+    if (!strong) this.engine.stop();
+    this.warmedAt = 0;
+    await this.checkOllama();
   }
 
   stop() {
@@ -105,36 +177,97 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
   }
 
   async ask(prompt: string): Promise<void> {
-    if (this.running || !prompt.trim()) return;
+    const command = prompt.trim().toLowerCase();
+    if (command === '/new') return this.newChat();
+    if (command === '/compact') return this.compact();
+    if (!command) return;
+    await this.start(signal => this.runAgent(prompt.trim(), signal));
+  }
+
+  /** Has the model write the project map, or bring it up to date. */
+  async makeMap(): Promise<void> {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!root) return;
+    await this.start(async signal => {
+      const exists = !!(await readMap(root, this));
+      this.post({ type: 'user', text: exists ? 'Update the project map' : 'Create a project map' });
+      const { config, events, release } = await this.prepare(signal);
+      try {
+        this.errorsAtStart = this.errors();
+        await this.agent.run(mapPrompt(exists), { ...config, plan: false }, events, signal);
+      } finally {
+        release();
+        await this.loadMap();
+      }
+    });
+  }
+
+  /** Shortens the chat so far to notes, which frees space and makes the next replies start sooner. */
+  async compact(): Promise<void> {
+    await this.start(async signal => {
+      const { config, events, release } = await this.prepare(signal);
+      try {
+        if (!(await this.agent.compact(config, events, signal))) this.post({ type: 'notice', text: 'There is nothing to compact yet.' });
+      } finally {
+        release();
+      }
+    });
+  }
+
+  /** Runs one job at a time, and shows its errors in the chat. */
+  private async start(job: (signal: AbortSignal) => Promise<void>) {
+    if (this.running) return;
     const abort = new AbortController();
-    const done = this.runAgent(prompt.trim(), abort);
+    const done = (async () => {
+      this.post({ type: 'busy', busy: true });
+      try {
+        await job(abort.signal);
+      } catch (e) {
+        this.post({ type: 'notice', text: abort.signal.aborted ? 'Stopped.' : e instanceof Error ? e.message : String(e) });
+      } finally {
+        this.running = undefined;
+        this.post({ type: 'busy', busy: false });
+      }
+    })();
     this.running = { abort, done };
     await done;
   }
 
-  private async runAgent(prompt: string, abort: AbortController) {
-    const config = settings();
+  private async prepare(signal: AbortSignal): Promise<{ config: AgentConfig; events: AgentEvents; release(): void }> {
+    const { strong, strongModel, ...config } = settings();
     const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const map = await this.loadMap();
+    if (strong && !this.engine.running) this.post({ type: 'starting' });
+    const engine = strong ? await this.connect(signal) : undefined;
+    return {
+      config: { ...config, ...(engine && { baseUrl: engine.baseUrl, apiKey: engine.apiKey, model: 'bonaparte', contextLength: STRONG_CONTEXT }), root, map, runtime: process.execPath },
+      release: () => engine?.release(),
+      events: {
+        onWaiting: () => { this.thinkingShown = false; this.post({ type: 'waiting' }); },
+        onThinking: () => this.showThinking(),
+        onText: text => this.post({ type: 'text', text }),
+        onToolStart: (name, args) => this.post({ type: 'tool', name, detail: String(args.path ?? args.text ?? args.folder ?? '') }),
+        onToolEnd: (ok, output) => this.post({ type: 'toolEnd', ok, output: output.slice(0, 2000) }),
+        onNotice: text => this.post({ type: 'notice', text }),
+        onUsage: (used, limit) => this.post({ type: 'usage', used, limit }),
+        onCompact: state => this.post({ type: 'compact', state }),
+        onPlan: steps => this.post({ type: 'plan', steps }),
+      },
+    };
+  }
+
+  private async runAgent(prompt: string, signal: AbortSignal) {
     const active = vscode.window.activeTextEditor?.document.uri;
     const inWorkspace = active?.scheme === 'file' && vscode.workspace.getWorkspaceFolder(active)?.index === 0;
     const context = inWorkspace ? `\n\n[File open in the editor: ${vscode.workspace.asRelativePath(active, false)}]` : '';
 
     this.post({ type: 'user', text: prompt });
-    this.post({ type: 'busy', busy: true });
+    const { config, events, release } = await this.prepare(signal);
     try {
-      const map = await this.loadMap(config.model);
-      await this.agent.run(prompt + context, { ...config, root, map }, {
-        onWaiting: () => this.post({ type: 'waiting' }),
-        onText: text => this.post({ type: 'text', text }),
-        onToolStart: (name, args) => this.post({ type: 'tool', name, detail: String(args.path ?? args.text ?? args.folder ?? '') }),
-        onToolEnd: (ok, output) => this.post({ type: 'toolEnd', ok, output: output.slice(0, 2000) }),
-        onNotice: text => this.post({ type: 'notice', text }),
-      }, abort.signal);
-    } catch (e) {
-      this.post({ type: 'notice', text: abort.signal.aborted ? 'Stopped.' : e instanceof Error ? e.message : String(e) });
+      this.errorsAtStart = this.errors();
+      await this.agent.run(prompt + context, config, events, signal);
     } finally {
-      this.running = undefined;
-      this.post({ type: 'busy', busy: false });
+      release();
     }
   }
 
@@ -153,20 +286,46 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     const side = (name: string) => vscode.Uri.from({ scheme: DIFF_SCHEME, path: `/${relative}`, query: `${id}-${name}` });
     this.diffs.set(`${id}-before`, before ?? '');
     this.diffs.set(`${id}-after`, after);
+    // VS Code only checks files that are open in a tab. Opening it now also shows which errors were there before the edit.
+    const uri = vscode.Uri.file(file);
+    const wasOpen = this.fileTabs(uri).length > 0;
+    let saved = false;
     try {
+      if (before !== undefined && !wasOpen) await vscode.window.showTextDocument(uri, { preview: false, preserveFocus: true });
       const decision = new Promise<boolean>(resolve => this.approvals.set(id, resolve));
       await vscode.commands.executeCommand('vscode.diff', side('before'), side('after'), `${relative} (proposed ${before === undefined ? 'new file' : 'edit'})`, { preview: true, preserveFocus: true });
       if (this.running?.abort.signal.aborted) return false;
       this.post({ type: 'approval', id, path: relative, isNew: before === undefined });
       const approved = await decision;
       this.post({ type: 'decided', id, approved });
-      if (approved) await this.save(file, before, after);
+      if (approved) {
+        this.errorsBefore = this.errors();
+        await this.save(file, before, after);
+        saved = true;
+      }
       return approved;
     } finally {
       this.approvals.delete(id);
       await this.closeDiff(id);
+      if (saved) await vscode.window.showTextDocument(uri, { preview: false, preserveFocus: true });
+      else if (before !== undefined && !wasOpen) await vscode.window.tabGroups.close(this.fileTabs(uri).filter(t => !t.isDirty), true);
       this.diffs.delete(`${id}-before`);
       this.diffs.delete(`${id}-after`);
+    }
+  }
+
+  /** Fixes are tested by running the project's own code, which needs the user's agreement each time. */
+  async approveCheck(check: string, file: string): Promise<boolean> {
+    if (this.running?.abort.signal.aborted) return false;
+    const id = String(this.nextId++);
+    try {
+      const decision = new Promise<boolean>(resolve => this.approvals.set(id, resolve));
+      this.post({ type: 'approveCheck', id, check, path: file });
+      const approved = await decision;
+      this.post({ type: 'decided', id, approved });
+      return approved;
+    } finally {
+      this.approvals.delete(id);
     }
   }
 
@@ -185,6 +344,45 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     if (!(await doc.save())) throw new Error('The edit is in the editor, but the file could not be saved.');
   }
 
+  // ---- Errors after an edit ----
+
+  /** Errors in the workspace, by a key that stays the same when lines move. */
+  private errors(): Map<string, string> {
+    const found = new Map<string, string>();
+    for (const [uri, list] of vscode.languages.getDiagnostics()) {
+      if (uri.scheme !== 'file' || vscode.workspace.getWorkspaceFolder(uri)?.index !== 0) continue;
+      const name = vscode.workspace.asRelativePath(uri, false);
+      for (const d of list) {
+        if (d.severity === vscode.DiagnosticSeverity.Error) found.set(`${name}: ${d.message}`, `${name} line ${d.range.start.line + 1}: ${d.message}`);
+      }
+    }
+    return found;
+  }
+
+  async newErrors(wholeRequest = false): Promise<string[]> {
+    // The editor checks the code in the background and doesn't say when it has finished.
+    // So this waits for its results to settle, or gives up if none come.
+    const signal = this.running?.abort.signal;
+    await new Promise<void>(resolve => {
+      let timer = setTimeout(finish, 2000);
+      const last = setTimeout(finish, 4000);
+      const changes = vscode.languages.onDidChangeDiagnostics(() => { clearTimeout(timer); timer = setTimeout(finish, 500); });
+      signal?.addEventListener('abort', finish);
+      function finish() {
+        clearTimeout(timer);
+        clearTimeout(last);
+        changes.dispose();
+        signal?.removeEventListener('abort', finish);
+        resolve();
+      }
+    });
+    return [...this.errors()].filter(([key]) => !(wholeRequest ? this.errorsAtStart : this.errorsBefore).has(key)).map(([, text]) => text);
+  }
+
+  private fileTabs(uri: vscode.Uri): vscode.Tab[] {
+    return vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(t => t.input instanceof vscode.TabInputText && t.input.uri.toString() === uri.toString());
+  }
+
   private async closeDiff(id: string) {
     const tabs = vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(t =>
       t.input instanceof vscode.TabInputTextDiff && t.input.modified.scheme === DIFF_SCHEME && t.input.modified.query === `${id}-after`);
@@ -193,13 +391,14 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
 }
 
 export function activate(context: vscode.ExtensionContext) {
-  const chat = new ChatView(context.extensionUri);
+  const chat = new ChatView(context.extensionUri, context.globalStorageUri);
+  void chat.engine.cleanUp();
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('bonaparte.chat', chat, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.workspace.registerTextDocumentContentProvider(DIFF_SCHEME, chat),
     vscode.commands.registerCommand('bonaparte.newChat', () => chat.newChat()),
     vscode.commands.registerCommand('bonaparte.open', () => vscode.commands.executeCommand('bonaparte.chat.focus')),
-    { dispose: () => chat.stop() },
+    { dispose: () => { chat.stop(); chat.engine.stop(); } },
   );
   return { chat };
 }

@@ -7,6 +7,10 @@ export interface Host {
   read(file: string): Promise<string>;
   /** Shows the change to the user and saves it only if they approve. */
   propose(change: { file: string; relative: string; before: string | undefined; after: string }): Promise<boolean>;
+  /** Errors that the editor reports now but didn't before the last saved change, or before the whole request, if it can tell. */
+  newErrors?(wholeRequest?: boolean): Promise<string[]>;
+  /** Asks the user whether the project's code may be run in a copy to test a fix. */
+  approveCheck?(check: string, file: string): Promise<boolean>;
 }
 
 const SKIP = new Set(['node_modules', '.git', 'out', 'dist', 'build', 'target', '.venv', 'venv', '__pycache__', '.next', 'coverage']);
@@ -54,7 +58,7 @@ export async function resolveInside(root: string, input: string): Promise<string
   }
 }
 
-async function* walk(dir: string, budget = { left: MAX_WALK }): AsyncGenerator<string> {
+export async function* walk(dir: string, budget = { left: MAX_WALK }): AsyncGenerator<string> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
   entries.sort((a, b) => a.name.localeCompare(b.name));
   for (const e of entries) {
@@ -68,10 +72,98 @@ async function* walk(dir: string, budget = { left: MAX_WALK }): AsyncGenerator<s
   }
 }
 
+const MAX_OVERVIEW = 2000;
+
+/** The project's files, one folder per line. For a big project, only its folders and how many files each has. */
+export async function overview(root: string, signal: AbortSignal): Promise<string> {
+  const folders = new Map<string, string[]>();
+  for await (const file of walk(root)) {
+    signal.throwIfAborted();
+    const [dir, name] = [path.relative(root, path.dirname(file)).split(path.sep).join('/'), path.basename(file)];
+    folders.set(dir, [...(folders.get(dir) ?? []), name]);
+  }
+  const lines = (show: (names: string[]) => string) => [...folders].sort(([a], [b]) => a < b ? -1 : 1).map(([dir, names]) => `${dir ? dir + '/' : '(top folder)'}: ${show(names)}`).join('\n');
+  const full = lines(names => names.join(', '));
+  if (full.length <= MAX_OVERVIEW) return full;
+  const short = lines(names => `${names.length} files`);
+  return short.length <= MAX_OVERVIEW ? short : short.slice(0, short.lastIndexOf('\n', MAX_OVERVIEW)) + '\n[More folders are not shown. Use list_files or search.]';
+}
+
 function text(args: Record<string, unknown>, key: string): string {
   const value = args[key];
   if (typeof value !== 'string') throw new Error(`"${key}" is required and must be text.`);
   return value;
+}
+
+const lineOf = (s: string, at: number) => s.slice(0, at).split('\n').length;
+
+/**
+ * Finds the text to replace. Small models often get the spaces at the start or end of a line wrong, so if there is
+ * no exact match this looks for whole lines that are the same apart from that. It never guesses between two places.
+ */
+export function findEdit(before: string, oldText: string, newText: string): { at: number; length: number; text: string } {
+  const at = before.indexOf(oldText);
+  if (at >= 0) {
+    const places = [at];
+    for (let i = before.indexOf(oldText, at + 1); i >= 0; i = before.indexOf(oldText, i + 1)) places.push(i);
+    if (places.length > 1) {
+      const shown = places.slice(0, 5).map(i => lineOf(before, i)).join(', ');
+      throw new Error(`old_text appears more than once, at lines ${shown}${places.length > 5 ? ' and more' : ''}. Include more surrounding lines to pick one.`);
+    }
+    return { at, length: oldText.length, text: newText };
+  }
+
+  const eol = before.includes('\r\n') ? '\r\n' : '\n';
+  const lines = before.split(eol);
+  const wanted = oldText.split(eol);
+  const replacement = newText.split(eol);
+  while (wanted.length && !wanted[0].trim()) { wanted.shift(); if (replacement[0]?.trim() === '') replacement.shift(); }
+  while (wanted.length && !wanted.at(-1)!.trim()) { wanted.pop(); if (replacement.at(-1)?.trim() === '') replacement.pop(); }
+  const found: number[] = [];
+  if (wanted.length) for (let i = 0; i + wanted.length <= lines.length; i++) {
+    if (wanted.every((w, j) => w.trim() === lines[i + j].trim())) found.push(i);
+  }
+  if (found.length === 1) {
+    const [start] = found;
+    const indent = (s: string) => s.match(/^\s*/)![0];
+    const real = indent(lines[start]);
+    const given = indent(wanted[0]);
+    // Moves the new lines by as much as the old ones were off.
+    const text = replacement.map(l => !l.trim() ? l : l.startsWith(given) ? real + l.slice(given.length) : l).join(eol);
+    const from = lines.slice(0, start).reduce((n, l) => n + l.length + eol.length, 0);
+    return { at: from, length: lines.slice(start, start + wanted.length).join(eol).length, text };
+  }
+  if (found.length > 1) throw new Error(`old_text appears more than once, at lines ${found.slice(0, 5).map(i => i + 1).join(', ')}. Include more surrounding lines to pick one.`);
+
+  // Shows the most similar place, so the model can copy it instead of reading the whole file again.
+  const words = (s: string) => new Set(s.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []);
+  const target = words(wanted.join(' '));
+  let best = { score: 0, line: 0 };
+  for (let i = 0; i < lines.length && target.size; i++) {
+    const here = words(lines.slice(i, i + wanted.length).join(' '));
+    const shared = [...target].filter(w => here.has(w)).length;
+    const score = shared / (target.size + here.size - shared);
+    if (score > best.score) best = { score, line: i };
+  }
+  if (best.score < 0.4) throw new Error('old_text was not found. Read the file again and copy the text exactly.');
+  const near = lines.slice(best.line, best.line + Math.min(wanted.length, 30)).join('\n').slice(0, 2000);
+  throw new Error(`old_text was not found. The most similar text, at line ${best.line + 1}, is:\n${near}\nIf that is the place, copy it exactly as old_text.`);
+}
+
+/** The new text with a few lines around it, so the model can see what its edit did. */
+function changedLines(after: string, at: number, length: number): string {
+  const lines = after.split(/\r?\n/);
+  const first = Math.max(1, lineOf(after, at) - 2);
+  const last = Math.min(lines.length, lineOf(after, at + length) + 2);
+  const shown = lines.slice(first - 1, last);
+  const cut = shown.length > 24 ? [...shown.slice(0, 12), '…', ...shown.slice(-12)] : shown;
+  return `(lines ${first}-${last})\n${cut.join('\n').slice(0, 1500)}`;
+}
+
+async function errorReport(host: Host): Promise<string> {
+  const errors = await host.newErrors?.() ?? [];
+  if (!errors.length) return '';
+  return `\nThe editor now reports new errors. If the job isn't finished they may be expected; otherwise fix them:\n${errors.slice(0, 10).join('\n').slice(0, 1500)}`;
 }
 
 /** Runs one tool call and returns what the model should see. */
@@ -129,13 +221,12 @@ export async function runTool(name: string, args: Record<string, unknown>, root:
       const oldText = toEol(text(args, 'old_text'));
       const newText = toEol(text(args, 'new_text'));
       if (!oldText) throw new Error('"old_text" must not be empty.');
-      const at = before.indexOf(oldText);
-      if (at < 0) throw new Error('old_text was not found. Read the file again and copy the text exactly.');
-      if (before.indexOf(oldText, at + 1) >= 0) throw new Error('old_text appears more than once. Include more surrounding lines.');
       if (oldText === newText) throw new Error('old_text and new_text are the same.');
-      const after = before.slice(0, at) + newText + before.slice(at + oldText.length);
+      const { at, length, text: inserted } = findEdit(before, oldText, newText);
+      const after = before.slice(0, at) + inserted + before.slice(at + length);
+      if (after === before) throw new Error('This edit changes nothing. The file already has that text.');
       const approved = await host.propose({ file, relative: relative(file), before, after });
-      return approved ? 'The user approved the edit and it is saved.' : 'The user rejected this edit. Nothing changed. Ask what they want instead.';
+      return approved ? `The user approved the edit and it is saved. The file now has:\n${changedLines(after, at, inserted.length)}` + await errorReport(host) : 'The user rejected this edit. Nothing changed. Ask what they want instead.';
     }
 
     case 'create_file': {
@@ -143,7 +234,7 @@ export async function runTool(name: string, args: Record<string, unknown>, root:
       const exists = await fs.stat(file).then(() => true, () => false);
       if (exists) throw new Error('That path already exists. Use edit_file.');
       const approved = await host.propose({ file, relative: relative(file), before: undefined, after: text(args, 'content') });
-      return approved ? 'The user approved the new file and it is saved.' : 'The user rejected this file. Nothing was created. Ask what they want instead.';
+      return approved ? 'The user approved the new file and it is saved.' + await errorReport(host) : 'The user rejected this file. Nothing was created. Ask what they want instead.';
     }
 
     default:
