@@ -19,6 +19,18 @@ To go back to an older version, run `code --install-extension dist/local-code-ag
 
 This stays on your PC. Nothing is published to the Marketplace.
 
+## Project map
+
+To help the model find the right file, add a `CONTEXT.md` at the top of your project that says what lives where:
+
+```md
+- index.html: page text and controls. Slider ranges and starting values are here.
+- style.css: colours, fonts, spacing.
+- app.js: draws the charts and reacts to the controls.
+```
+
+The agent gets it with every request, and "using CONTEXT.md" appears under the message box. Keep it short: only the first 4,000 characters are used. Update it when files move, because a wrong map sends the model to the wrong place.
+
 ## Settings
 
 Search for "Local Code Agent" in VS Code settings to change the model, context size, step limit or server address.
@@ -26,7 +38,7 @@ Search for "Local Code Agent" in VS Code settings to change the model, context s
 ## Code
 
 - `src/ollama.ts`: streams replies from Ollama
-- `src/agent.ts`: the agent loop, system prompt and context trimming
+- `src/agent.ts`: the agent loop, system prompt, project map and context trimming
 - `src/tools.ts`: what the model can do, and the workspace boundary
 - `src/extension.ts`: chat panel, diffs and saving
 - `media/`: the chat page

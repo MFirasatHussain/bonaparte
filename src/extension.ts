@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { Agent } from './agent';
+import { Agent, MAP_FILE, readMap } from './agent';
 import { listModels } from './ollama';
 import { Host } from './tools';
 
@@ -64,9 +64,17 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     else if (m.type === 'decide') this.approvals.get(m.id)?.(m.approved === true);
   }
 
+  /** Reads the project map and shows under the message box whether one is in use. */
+  private async loadMap(model: string): Promise<string | undefined> {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const map = root ? await readMap(root, this) : undefined;
+    this.post({ type: 'model', name: map ? `${model} · using ${MAP_FILE}${map.cut ? ' (too long, only the start)' : ''}` : model });
+    return map?.text;
+  }
+
   async checkOllama() {
     const { baseUrl, model } = settings();
-    this.post({ type: 'model', name: model });
+    await this.loadMap(model);
     try {
       const models = await listModels(baseUrl);
       if (!models.includes(model) && !models.includes(`${model}:latest`)) {
@@ -105,10 +113,10 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     const context = inWorkspace ? `\n\n[File open in the editor: ${vscode.workspace.asRelativePath(active, false)}]` : '';
 
     this.post({ type: 'user', text: prompt });
-    this.post({ type: 'model', name: config.model });
     this.post({ type: 'busy', busy: true });
     try {
-      await this.agent.run(prompt + context, { ...config, root }, {
+      const map = await this.loadMap(config.model);
+      await this.agent.run(prompt + context, { ...config, root, map }, {
         onWaiting: () => this.post({ type: 'waiting' }),
         onText: text => this.post({ type: 'text', text }),
         onToolStart: (name, args) => this.post({ type: 'tool', name, detail: String(args.path ?? args.text ?? args.folder ?? '') }),

@@ -1,5 +1,6 @@
+import * as fs from 'node:fs/promises';
 import { chat, Message } from './ollama';
-import { Host, runTool, toolDefinitions } from './tools';
+import { Host, resolveInside, runTool, toolDefinitions } from './tools';
 
 export interface AgentConfig {
   baseUrl: string;
@@ -8,6 +9,8 @@ export interface AgentConfig {
   maxSteps: number;
   /** Workspace folder. Without one the agent can only chat. */
   root?: string;
+  /** Text of the project map, if there is one. */
+  map?: string;
 }
 
 export interface AgentEvents {
@@ -26,6 +29,25 @@ const SYSTEM = `You are a coding agent inside VS Code. You work on the user's op
 - You can't run commands or tests. Never say that you did.
 - When finished, say in one or two sentences what you changed.`;
 const CHAT_ONLY = 'You are a coding assistant inside VS Code. No folder is open, so you cannot see or change files. Answer briefly.';
+
+export const MAP_FILE = 'CONTEXT.md';
+const MAX_MAP_CHARS = 4000; // About 1,000 tokens, sent with every request.
+
+/** Reads the project map from the top of the workspace. Returns undefined if there isn't a usable one. */
+export async function readMap(root: string, host: Host): Promise<{ text: string; cut: boolean } | undefined> {
+  try {
+    const file = await resolveInside(root, MAP_FILE);
+    if (!(await fs.stat(file)).isFile()) return undefined;
+    const text = (await host.read(file)).trim();
+    return text ? { text: text.slice(0, MAX_MAP_CHARS), cut: text.length > MAX_MAP_CHARS } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const withMap = (map?: string) => map
+  ? `${SYSTEM}\n\nProject map, from ${MAP_FILE}. Use it to choose which file to open first. It may be out of date, so still read a file before changing it.\n\n${map}`
+  : SYSTEM;
 
 const CHARS_PER_TOKEN = 3; // Deliberately low, so the estimate errs towards too many tokens.
 const size = (m: Message) => m.content.length + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0) + 20;
@@ -58,7 +80,7 @@ export class Agent {
 
   async run(prompt: string, config: AgentConfig, events: AgentEvents, signal: AbortSignal): Promise<void> {
     const tools = config.root ? toolDefinitions : undefined;
-    const system: Message = { role: 'system', content: config.root ? SYSTEM : CHAT_ONLY };
+    const system: Message = { role: 'system', content: config.root ? withMap(config.map) : CHAT_ONLY };
     const maxOutput = Math.min(4096, Math.floor(config.contextLength / 4));
     const maxChars = (config.contextLength - maxOutput) * CHARS_PER_TOKEN - size(system) - JSON.stringify(tools ?? '').length;
 

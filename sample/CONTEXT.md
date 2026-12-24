@@ -1,0 +1,2 @@
+- src/math.ts: the arithmetic functions.
+- src/main.ts: uses them and prints the results.

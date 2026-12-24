@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { runTool } = require('../out/tools.js');
-const { Agent, fitContext } = require('../out/agent.js');
+const { Agent, fitContext, readMap } = require('../out/agent.js');
 
 // Under the F5 debugger, VS Code's fetch never settles. The extension must not depend on it.
 globalThis.fetch = () => new Promise(() => {});
@@ -67,6 +67,21 @@ test('list, search and long reads', async t => {
   assert.match(await runTool('read_file', { path: 'long.txt', start_line: 501 }, root, host(), signal), /^line 501\n[^]*line 600$/);
 });
 
+test('the project map is read from the workspace only, and is cut when too long', async t => {
+  const { base, root } = workspace(t, { 'a.ts': 'x' });
+  assert.equal(await readMap(root, host()), undefined);
+  fs.writeFileSync(path.join(root, 'CONTEXT.md'), '\n- a.ts: maths\n');
+  assert.deepEqual(await readMap(root, host()), { text: '- a.ts: maths', cut: false });
+  fs.writeFileSync(path.join(root, 'CONTEXT.md'), 'x'.repeat(5000));
+  const long = await readMap(root, host());
+  assert.equal(long.text.length, 4000);
+  assert.equal(long.cut, true);
+  fs.rmSync(path.join(root, 'CONTEXT.md'));
+  fs.mkdirSync(path.join(base, 'elsewhere'));
+  fs.symlinkSync(path.join(base, 'elsewhere'), path.join(root, 'CONTEXT.md'), 'junction');
+  assert.equal(await readMap(root, host()), undefined);
+});
+
 test('old turns and old tool output are dropped to fit', () => {
   const big = 'x'.repeat(1000);
   const turns = fitContext([{ role: 'user', content: big }, { role: 'assistant', content: big }, { role: 'user', content: 'new' }], 500);
@@ -92,9 +107,9 @@ test('agent loop: streams, runs tools, reports errors to the model, stops repeat
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   t.after(() => server.close());
   const call = (name, args) => [{ message: { content: '', tool_calls: [{ function: { name, arguments: args } }] } }, { done: true }];
-  const run = async (agent, maxSteps = 10) => {
+  const run = async (agent, maxSteps = 10, map) => {
     const seen = { text: '', notices: [] };
-    await agent.run('go', { baseUrl: `http://127.0.0.1:${server.address().port}`, model: 'm', contextLength: 8192, maxSteps, root }, {
+    await agent.run('go', { baseUrl: `http://127.0.0.1:${server.address().port}`, model: 'm', contextLength: 8192, maxSteps, root, map }, {
       onWaiting() {}, onToolStart() {}, onToolEnd() {}, onText: s => { seen.text += s; }, onNotice: s => seen.notices.push(s),
     }, signal);
     return seen;
@@ -107,6 +122,11 @@ test('agent loop: streams, runs tools, reports errors to the model, stops repeat
   replies = Array.from({ length: 5 }, () => call('read_file', { path: 'a.ts' }));
   assert.match((await run(new Agent(host()))).notices[0], /repeating/);
   assert.equal(replies.length, 2);
+
+  replies = [[{ message: { content: 'ok' } }, { done: true }]];
+  await run(new Agent(host()), 10, '- a.ts: maths');
+  assert.match(requests.at(-1).messages[0].content, /Project map[^]*- a\.ts: maths$/);
+  assert.doesNotMatch(requests[0].messages[0].content, /Project map/);
 
   replies = [[{ message: { content: 'cut' } }]];
   await assert.rejects(run(new Agent(host())), /before finishing/);

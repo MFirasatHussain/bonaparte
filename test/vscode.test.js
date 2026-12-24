@@ -39,6 +39,7 @@ exports.run = async () => {
     approve = true;
     await chat.ask(prompt);
     assert.ok(diffShown, 'a diff was shown');
+    assert.ok(log.some(l => l.includes('using CONTEXT.md')), 'the project map is used');
     assert.equal(fs.readFileSync(file, 'utf8'), original.replace('a - b', 'a + b'));
     assert.ok(!vscode.window.tabGroups.all.flatMap(g => g.tabs).some(t => t.input instanceof vscode.TabInputTextDiff), 'the diff is closed');
     log.push('PASS');
