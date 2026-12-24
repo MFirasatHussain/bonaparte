@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { Agent, MAP_FILE, readMap } from './agent';
+import { Agent, readMap } from './agent';
 import { listModels } from './ollama';
 import { Host } from './tools';
 
@@ -43,11 +43,18 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
 <link rel="stylesheet" href="${src('chat.css')}"></head>
 <body>
 <main id="log" aria-live="polite"></main>
-<div id="status" role="status"></div>
+<section id="welcome">
+  <div id="logo"></div>
+  <h2>What are we working on?</h2>
+  <p>The model runs on your own PC, and you approve every file change before it's saved.</p>
+  <div id="ideas"></div>
+</section>
+<div id="status" role="status" hidden></div>
 <form id="form">
-  <textarea id="input" rows="3" aria-label="Message" placeholder="Ask about your code, or ask for a change"></textarea>
-  <div class="bar"><span id="model"></span><button id="stop" type="button" class="secondary" hidden>Stop</button><button id="send" type="submit">Send</button></div>
+  <textarea id="input" rows="2" aria-label="Message" placeholder="Ask about your code, or ask for a change"></textarea>
+  <div class="bar"><span id="model" class="chip"></span><span id="map" class="chip" hidden></span><button id="stop" type="button" class="round secondary" title="Stop" aria-label="Stop" hidden></button><button id="send" type="submit" class="round" title="Send (Enter)" aria-label="Send"></button></div>
 </form>
+<script nonce="${nonce}" src="${src('markdown.js')}"></script>
 <script nonce="${nonce}" src="${src('chat.js')}"></script>
 </body></html>`;
   }
@@ -68,7 +75,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
   private async loadMap(model: string): Promise<string | undefined> {
     const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     const map = root ? await readMap(root, this) : undefined;
-    this.post({ type: 'model', name: map ? `${model} · using ${MAP_FILE}${map.cut ? ' (too long, only the start)' : ''}` : model });
+    this.post({ type: 'model', name: model, map: map && (map.cut ? 'cut' : 'full') });
     return map?.text;
   }
 

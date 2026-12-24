@@ -30,7 +30,7 @@ const SYSTEM = `You are a coding agent inside VS Code. You work on the user's op
 - When finished, say in one or two sentences what you changed.`;
 const CHAT_ONLY = 'You are a coding assistant inside VS Code. No folder is open, so you cannot see or change files. Answer briefly.';
 
-export const MAP_FILE = 'CONTEXT.md';
+const MAP_FILE = 'CONTEXT.md';
 const MAX_MAP_CHARS = 4000; // About 1,000 tokens, sent with every request.
 
 /** Reads the project map from the top of the workspace. Returns undefined if there isn't a usable one. */

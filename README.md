@@ -29,7 +29,7 @@ To help the model find the right file, add a `CONTEXT.md` at the top of your pro
 - app.js: draws the charts and reacts to the controls.
 ```
 
-The agent gets it with every request, and "using CONTEXT.md" appears under the message box. Keep it short: only the first 4,000 characters are used. Update it when files move, because a wrong map sends the model to the wrong place.
+The agent gets it with every request, and `CONTEXT.md` appears under the message box. Keep it short: only the first 4,000 characters are used. Update it when files move, because a wrong map sends the model to the wrong place.
 
 ## Settings
 
@@ -41,7 +41,7 @@ Search for "Local Code Agent" in VS Code settings to change the model, context s
 - `src/agent.ts`: the agent loop, system prompt, project map and context trimming
 - `src/tools.ts`: what the model can do, and the workspace boundary
 - `src/extension.ts`: chat panel, diffs and saving
-- `media/`: the chat page
+- `media/`: the chat page. `markdown.js` reads the model's formatting, `chat.js` shows it
 
 ## Tests
 

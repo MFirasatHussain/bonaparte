@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { runTool } = require('../out/tools.js');
 const { Agent, fitContext, readMap } = require('../out/agent.js');
+const { parseMarkdown, parseInline } = require('../media/markdown.js');
 
 // Under the F5 debugger, VS Code's fetch never settles. The extension must not depend on it.
 globalThis.fetch = () => new Promise(() => {});
@@ -80,6 +81,20 @@ test('the project map is read from the workspace only, and is cut when too long'
   fs.mkdirSync(path.join(base, 'elsewhere'));
   fs.symlinkSync(path.join(base, 'elsewhere'), path.join(root, 'CONTEXT.md'), 'junction');
   assert.equal(await readMap(root, host()), undefined);
+});
+
+test('replies: formatting is read, and code is left alone', () => {
+  assert.deepEqual(parseInline('**Hardy\'s `Z`** is *real*'), [{ bold: ["Hardy's ", { code: 'Z' }] }, ' is ', { italic: 'real' }]);
+  for (const plain of ['a * b * c', '2*x*3', '__init__', 'a ** b', 'unfinished **bold', 'unfinished `code', '<img src=x>'])
+    assert.deepEqual(parseInline(plain), [plain]);
+  assert.deepEqual(parseInline('`**x**`'), [{ code: '**x**' }]);
+
+  const blocks = parseMarkdown('## Title\nOne\ntwo\n\n1. first\n   - inner\n\n2. second\n\nAfter\n\n| a | b |\n|---|---|\n| 1 | `x` |\n\n---\n```js\n# not a heading\n  - kept\n```\nEnd');
+  assert.deepEqual(blocks.map(b => b.type), ['heading', 'text', 'list', 'text', 'table', 'rule', 'code', 'text']);
+  assert.deepEqual(blocks[2].items.map(i => [i.indent, i.number, i.text]), [[0, 1, 'first'], [3, undefined, 'inner'], [0, 2, 'second']]);
+  assert.deepEqual(blocks[6], { type: 'code', language: 'js', text: '# not a heading\n  - kept' });
+  // While a reply streams, a code block has no end yet.
+  assert.deepEqual(parseMarkdown('```ts\nlet a').at(-1), { type: 'code', language: 'ts', text: 'let a' });
 });
 
 test('old turns and old tool output are dropped to fit', () => {
