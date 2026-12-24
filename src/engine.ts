@@ -32,11 +32,12 @@ export const windows: System = {
     return { file, args: [], cwd: folder, env: { ...process.env, PATH: `${cuda};${folder};${process.env.PATH}`, GGML_BACKEND_PATH: path.join(cuda, 'ggml-cuda.dll') } };
   },
   async freeMemory() {
+    if (process.platform !== 'win32') return undefined;
     const kilobytes = Number(await powershell('(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory'));
     return kilobytes ? kilobytes * 1024 : undefined;
   },
   freeDisk() {
-    const s = fs.statfsSync(`${process.env.SystemDrive ?? 'C:'}\\`);
+    const s = fs.statfsSync(process.platform === 'win32' ? `${process.env.SystemDrive ?? 'C:'}\\` : '/');
     return s.bavail * s.bsize;
   },
   commandLine: pid => powershell(`(Get-CimInstance Win32_Process -Filter "ProcessId=${Math.floor(pid)}").CommandLine`),
@@ -87,7 +88,7 @@ export class Engine {
   get running() { return !!this.child; }
 
   /** Starts the engine if needed, and keeps it open until `release` is called and the idle time has passed. */
-  async use(model: string, signal: AbortSignal, prepare: () => Promise<void> = async () => {}): Promise<Connection & { release(): void }> {
+  async use(model: string, signal: AbortSignal, prepare: () => Promise<unknown> = async () => {}): Promise<Connection & { release(): void }> {
     this.users++;
     clearTimeout(this.idle);
     let released = false;
@@ -117,7 +118,7 @@ export class Engine {
     this.idle = setTimeout(() => this.stop(), this.idleMs);
   }
 
-  private async start(model: string, prepare: () => Promise<void>): Promise<Connection> {
+  private async start(model: string, prepare: () => Promise<unknown>): Promise<Connection> {
     const attempt = {}; // Tells this start apart from a later one, if stop is called in between.
     this.attempt = attempt;
     try {

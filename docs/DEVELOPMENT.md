@@ -27,6 +27,7 @@ To go back to an older version, run `code --install-extension dist/bonaparte-<ve
 
 - `src/ollama.ts`: streams replies from Ollama
 - `src/engine.ts`: starts, watches and closes the strong model
+- `src/guard.ts`: unloads the Fast model when memory or disk space runs low
 - `src/llama.ts`: streams replies from the strong model
 - `src/agent.ts`: the agent loop, system prompt, project map and compacting
 - `src/harness.ts`: sorting requests, checklists, and the prompts for each step
@@ -64,6 +65,10 @@ The agent gets `CONTEXT.md` with every request. Only its first 4,000 characters 
 ### Strong
 
 Strong runs the engine that comes with Ollama directly, because Ollama has no settings for keeping part of a model in ordinary memory. Only Bonaparte can talk to it.
+
+### Memory guard
+
+`src/guard.ts` watches free memory and disk space while Fast runs, and unloads the model when they run low. It looks at what is left rather than what was used, because loading the model alone can make the Windows page file grow by several GB. "Free memory" includes the page file. It doesn't run when Ollama is on another PC. Strong has its own limits in `src/engine.ts`.
 
 ### Look
 

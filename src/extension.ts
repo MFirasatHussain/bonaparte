@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Agent, AgentConfig, AgentEvents, mapPrompt, readMap } from './agent';
-import { Engine, STRONG_CONTEXT } from './engine';
+import { Engine, STRONG_CONTEXT, windows } from './engine';
+import { isLocal, MemoryGuard } from './guard';
 import { listModels, preload, unload } from './ollama';
 import { Host } from './tools';
 import { Voice } from './voice';
@@ -39,6 +40,12 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
   readonly voice = new Voice((state, text) => this.post({ type: 'voice', state, text }), text => this.post({ type: 'notice', text }));
 
   readonly engine: Engine;
+  readonly guard = new MemoryGuard(windows, {
+    busy: () => !!this.running,
+    free: () => { const { baseUrl, model } = settings(); return unload(baseUrl, model); },
+    stop: () => this.stop(),
+    tell: text => this.post({ type: 'notice', text }),
+  });
 
   constructor(private readonly extensionUri: vscode.Uri, storage: vscode.Uri) {
     this.engine = new Engine(path.join(storage.fsPath, 'engine.json'), why => this.post({ type: 'notice', text: why }));
@@ -125,6 +132,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     const { baseUrl, model, contextLength, strong } = settings();
     try {
       if (strong) return (await this.connect(AbortSignal.timeout(300_000))).release();
+      if (isLocal(baseUrl)) this.guard.watch();
       await preload(baseUrl, model, contextLength, AbortSignal.timeout(300_000));
     } catch {
       // The request itself will show what is wrong.
@@ -146,6 +154,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
   /** Starts the strong model if it isn't running. Fast is closed first, because both don't fit in memory. */
   private connect(signal: AbortSignal) {
     const { baseUrl, model, strongModel } = settings();
+    this.guard.rest(); // Strong has its own limits.
     return this.engine.use(strongModel, signal, () => unload(baseUrl, model).catch(() => {})); // Without Ollama there is nothing to close.
   }
 
@@ -239,6 +248,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     const map = await this.loadMap();
     if (strong && !this.engine.running) this.post({ type: 'starting' });
     const engine = strong ? await this.connect(signal) : undefined;
+    if (!strong && isLocal(config.baseUrl)) this.guard.watch();
     return {
       config: { ...config, ...(engine && { baseUrl: engine.baseUrl, apiKey: engine.apiKey, model: 'bonaparte', contextLength: STRONG_CONTEXT }), root, map, runtime: process.execPath },
       release: () => engine?.release(),
@@ -398,7 +408,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.registerTextDocumentContentProvider(DIFF_SCHEME, chat),
     vscode.commands.registerCommand('bonaparte.newChat', () => chat.newChat()),
     vscode.commands.registerCommand('bonaparte.open', () => vscode.commands.executeCommand('bonaparte.chat.focus')),
-    { dispose: () => { chat.stop(); chat.engine.stop(); } },
+    { dispose: () => { chat.stop(); chat.engine.stop(); chat.guard.rest(); } },
   );
   return { chat };
 }

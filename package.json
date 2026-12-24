@@ -2,8 +2,8 @@
   "name": "bonaparte",
   "displayName": "Bonaparte",
   "description": "A coding agent in your sidebar, powered by a local Ollama model.",
-  "version": "0.1.10",
-  "publisher": "local-dev",
+  "version": "0.1.12",
+  "publisher": "MFirasatHussain",
   "private": true,
   "repository": {
     "type": "git",
@@ -151,7 +151,7 @@
   "scripts": {
     "compile": "tsc -p .",
     "watch": "tsc -w -p .",
-    "test": "tsc -p . && node --test test/unit.test.mjs test/harness.test.mjs test/engine.test.mjs",
+    "test": "tsc -p . && node --test test/unit.test.mjs test/harness.test.mjs test/engine.test.mjs test/guard.test.mjs",
     "package": "node scripts/release.mjs --no-install",
     "release": "node scripts/release.mjs"
   },

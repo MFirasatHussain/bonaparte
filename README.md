@@ -29,7 +29,7 @@ You need [VS Code](https://code.visualstudio.com) 1.106 or later and [Ollama](ht
    ollama pull qwen3.5:4b
    ```
 
-2. Install Bonaparte. It isn't on the Marketplace yet, so [build it from the source](docs/DEVELOPMENT.md#build-and-install).
+2. Install [Bonaparte from the Marketplace](https://marketplace.visualstudio.com/items?itemName=MFirasatHussain.bonaparte), or search for "Bonaparte" in VS Code's Extensions panel.
 3. Open a project folder in VS Code and trust it.
 4. Press `Ctrl+Shift+P` (`Cmd+Shift+P` on a Mac) and run **Bonaparte: Open Chat**.
 
@@ -78,6 +78,15 @@ Strong uses nearly all free memory, so other programs may slow down while it run
 - runs it in one VS Code window at a time
 
 </details>
+
+### Memory and disk space
+
+Ollama can keep up to 8 GB of old chats in memory, and Windows may move that to your system drive. While Bonaparte uses Fast on your PC, it checks what is left:
+
+- **Running low** (under 2 GB of memory or 5 GB on the system drive): it unloads the model after the current reply. The next reply takes longer to start.
+- **Nearly out** (under 1 GB of memory or 3 GB on the system drive): it stops the reply and unloads the model.
+
+You don't need to set anything up. On a Mac or Linux it checks only the disk space.
 
 ## Privacy and safety
 

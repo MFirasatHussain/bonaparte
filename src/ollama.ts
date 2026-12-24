@@ -65,13 +65,14 @@ export async function preload(baseUrl: string, model: string, contextLength: num
   await readAll(res);
 }
 
-/** Frees the memory of a model that Ollama has loaded. */
-export async function unload(baseUrl: string, model: string): Promise<void> {
+/** Frees the memory of a model, and tells whether Ollama had it loaded. If it is writing a reply, Ollama lets that finish first. */
+export async function unload(baseUrl: string, model: string): Promise<boolean> {
   const signal = AbortSignal.timeout(20_000);
   const loaded = JSON.parse(await readAll(await request(baseUrl, '/api/ps', signal))) as { models?: { name: string }[] };
   // Asking Ollama to unload a model that isn't loaded would load it first.
-  if (!loaded.models?.some(m => m.name === model || m.name === `${model}:latest`)) return;
+  if (!loaded.models?.some(m => m.name === model || m.name === `${model}:latest`)) return false;
   await readAll(await request(baseUrl, '/api/generate', signal, { model, keep_alive: 0 }));
+  return true;
 }
 
 /** Streams one reply. */

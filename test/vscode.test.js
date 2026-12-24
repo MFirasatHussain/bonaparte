@@ -9,7 +9,7 @@ exports.run = async () => {
   // Written as it goes, so that a hang shows where it stopped.
   log.push = line => { if (process.env.LCA_LOG) fs.appendFileSync(process.env.LCA_LOG, line + '\n'); return Array.prototype.push.call(log, line); };
   try {
-    const { chat } = await vscode.extensions.getExtension('local-dev.bonaparte').activate();
+    const { chat } = await vscode.extensions.getExtension('MFirasatHussain.bonaparte').activate();
     const config = vscode.workspace.getConfiguration('bonaparte');
     const strong = process.env.LCA_STRONG;
     await config.update('strength', strong ? 'strong' : 'fast', true);
