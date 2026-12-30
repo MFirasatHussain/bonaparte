@@ -1,0 +1,25 @@
+// node bench.mjs <label> <fresh|dev|held|tune|task,task> <rounds>   with MODEL=<file.gguf>. See ../README.md.
+import fs from 'node:fs';import path from 'node:path';import http from 'node:http';import {execFileSync} from 'node:child_process';import {createRequire} from 'node:module';import * as T from './tasks.mjs';import {start,PORT} from './engine.mjs';const guard=await start();
+const [,,label,set,N]=process.argv,here=import.meta.dirname,MODULES=path.join(here,'../../node_modules'),OPTS=JSON.parse(process.env.OPTS??'{}'),EXTRA=JSON.parse(process.env.CFG??'{}');
+const A=createRequire(import.meta.url)(path.join(here,'../../out/agent.js'));
+const every={...T.dev,...T.held,...T.fresh,...T.tune},tasks=set==='tune'?T.tune:set==='fresh'?T.fresh:set==='dev'?T.dev:set==='held'?T.held:Object.fromEntries(set.split(',').map(k=>[k,every[k]]));
+let use;const port=await new Promise(r=>{const s=http.createServer(async(q,w)=>{let b='';for await(const c of q)b+=c;const j=JSON.parse(b||'{}');if(j.options)Object.assign(j.options,OPTS);if(process.env.THINK&&j.tools)j.think=true;
+ const u=http.request({host:'127.0.0.1',port:PORT,path:q.url,method:q.method,headers:{'Content-Type':'application/json'}},x=>{let tail='';w.writeHead(x.statusCode);x.on('data',d=>{tail=(tail+d).slice(-3000);w.write(d)});x.on('end',()=>{w.end();const m=tail.match(/"prompt_eval_count":(\d+)[^}]*/);if(m){const n=k=>Number(tail.match(new RegExp(`"${k}":(\\d+)`))?.[1]??0);use.peak=Math.max(use.peak,n('prompt_eval_count'));use.prompt+=n('prompt_eval_count');use.out+=n('eval_count');use.pt+=n('prompt_eval_duration')/1e9;use.ot+=n('eval_duration')/1e9;use.calls++}})});
+ u.on('error',()=>w.destroy());w.on('close',()=>u.destroy());u.end(JSON.stringify(j))}).listen(0,'127.0.0.1',()=>r(s.address().port))});
+const read=(root)=>{const o={};const go=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=path.join(d,e.name);if(e.isDirectory())go(f);else if(!/\.png$/.test(f))o[path.relative(root,f).split(path.sep).join('/')]=fs.readFileSync(f,'utf8')}};go(root);return o};
+const out=fs.createWriteStream(path.join(here,'results.jsonl'),{flags:'a'});
+for(let i=0;i<+N;i++)for(const[id,t]of Object.entries(tasks)){
+ const root=path.join(here,'ws-'+label);fs.rmSync(root,{recursive:true,force:true});fs.cpSync(path.join(here,'projects',t.p),root,{recursive:true});
+ const files=read(root);if(t.seed){t.seed(files);for(const[f,s]of Object.entries(files))fs.writeFileSync(path.join(root,f),s)}const orig=read(root);
+ const host={read:async f=>fs.readFileSync(f,'utf8'),propose:async c=>{fs.mkdirSync(path.dirname(c.file),{recursive:true});fs.writeFileSync(c.file,c.after);return true},approveCheck:async()=>true};
+ // What VS Code would report: compiler errors that weren't there before.
+ const problems=()=>{const run=a=>{try{execFileSync('node',a,{encoding:'utf8',stdio:'pipe',cwd:root,timeout:30000});return[]}catch(e){return String(e.stdout||'')+String(e.stderr||'')}};
+  if(t.p==='bona'){const o=run([path.join(MODULES,'typescript/bin/tsc'),'-p','.','--noEmit','--typeRoots',path.join(MODULES,'@types')]);return typeof o==='string'?o.trim().split('\n').filter(l=>/error TS/.test(l)).map(l=>l.replace(/\((\d+),\d+\): error TS\d+/,' line $1')):[]}
+  return (t.p==='shop'?fs.readdirSync(path.join(root,'src')).filter(f=>f.endsWith('.js')).map(f=>'src/'+f):['app.js','zeta.js','zeta.test.js']).flatMap(f=>{const o=run(['--check',f]);return typeof o==='string'?[f+' line '+(o.match(/:(\d+)\n/)?.[1])+': '+o.match(/SyntaxError.*/)?.[0]]:[]})};
+ let known=new Set();host.newErrors=async whole=>{if(whole)return[...known];const t0=Date.now(),now=problems();use.check+=(Date.now()-t0)/1000;const fresh=now.filter(e=>!known.has(e));known=new Set(now);return fresh};
+ use={peak:0,prompt:0,out:0,pt:0,ot:0,calls:0,check:0};const agent=new A.Agent(host),calls=[],notes=[];let text='',error,plan;const start=Date.now();
+ try{for(const p of t.turns){text='';await agent.run(p,{baseUrl:`http://127.0.0.1:${port}`,model:'local',contextLength:16384,maxSteps:25,root,plan:false,runtime:process.execPath,...EXTRA},{onWaiting(){},onText(s){text+=s},onToolStart(n,a){calls.push(n+' '+JSON.stringify(a).slice(0,300))},onToolEnd(ok,o){if(!ok)calls.push('  -> '+o.slice(0,400))},onNotice(s){notes.push(s)},onCompact(){notes.push('compacted')},onUsage(){},onPlan(p){plan=p.map(x=>x.state[0]+' '+x.file+': '+x.change)}},AbortSignal.timeout(process.env.LIMIT_S?process.env.LIMIT_S*1000:t.long?240000:90000))}}catch(e){error=String(e.message).slice(0,200)}
+ let ok;try{ok=t.check({root,orig,now:read(root),text})}catch(e){ok='check: '+e.message}
+ const r={label,id,pass:ok===true,why:ok===true?undefined:ok,error,secs:(Date.now()-start)/1000-use.check,...use,steps:use.calls,plan,errs:calls.filter(c=>c.startsWith('  ')).length,calls,notes,text:text.slice(-400)};
+ out.write(JSON.stringify(r)+'\n');console.log(`${id.padEnd(11)} ${r.pass?'ok  ':'FAIL'} ${String(use.calls).padStart(2)} steps ${r.secs.toFixed(0).padStart(3)}s peak ${use.peak} errs ${r.errs} ${r.why??''} ${error??''} ${notes.join('; ').slice(0,120)}`.replace(/\n/g,' '))}
+console.log(guard.report());guard.stop();process.exit(0);

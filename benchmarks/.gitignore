@@ -1,0 +1,8 @@
+node_modules/
+data/
+logs/
+__pycache__/
+server.log
+results.jsonl
+ws-*/
+short-problems/results/

@@ -1,0 +1,7 @@
+{
+  "name": "pennywise",
+  "version": "1.2.0",
+  "description": "Track shared expenses from the command line.",
+  "bin": { "pennywise": "src/cli.js" },
+  "scripts": { "test": "node --test" }
+}

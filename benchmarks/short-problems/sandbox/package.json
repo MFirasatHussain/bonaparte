@@ -1,0 +1,8 @@
+{
+  "name": "sandbox",
+  "private": true,
+  "description": "Runs model-written Python in WebAssembly",
+  "dependencies": {
+    "pyodide": "^314.0.8"
+  }
+}

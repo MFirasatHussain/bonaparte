@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Riemann Hypothesis, step by step</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<header>
+  <h1>The Riemann Hypothesis, step by step</h1>
+  <p>Prime numbers seem to turn up at random. In 1859 Bernhard Riemann found that a single function, zeta, controls where they fall. His hypothesis is a claim about where that function equals zero:</p>
+  <p class="claim">Every nontrivial zero of ζ(<i>s</i>) has real part ½.</p>
+  <p>If it's true, the primes are spread out about as evenly as they could be. Nobody has proved it. Everything below is calculated live in your browser, so move the sliders and watch.</p>
+</header>
+
+<section>
+  <h2>1. Primes are irregular up close and smooth from afar</h2>
+  <p>The staircase goes up by one at each prime. Zoomed in, there's no obvious pattern. Zoomed out, it hugs a smooth curve, Li(<i>x</i>), that Gauss guessed as a teenager. The question is how far the staircase can stray from the curve.</p>
+  <div class="controls"><label>Count primes up to <output id="n-out"></output><input id="n" type="range" min="1" max="5" step="0.05" value="2"></label></div>
+  <div class="chart" id="chart-primes"></div>
+  <p class="readout" id="primes-out" aria-live="polite"></p>
+</section>
+
+<section>
+  <h2>2. One function knows about every prime</h2>
+  <p>Zeta starts as a simple sum over all whole numbers. Euler showed that it equals a product over primes only:</p>
+  <p class="formula">ζ(<i>s</i>) = 1 + 1/2<sup><i>s</i></sup> + 1/3<sup><i>s</i></sup> + … = (1 − 1/2<sup><i>s</i></sup>)<sup>−1</sup> × (1 − 1/3<sup><i>s</i></sup>)<sup>−1</sup> × (1 − 1/5<sup><i>s</i></sup>)<sup>−1</sup> × …</p>
+  <p>You can check this at <i>s</i> = 2, where both sides close in on π²/6 = 1.644934…</p>
+  <div class="scroll"><table id="euler"><thead><tr><th>Numbers up to</th><th>Sum over whole numbers</th><th>Product over primes</th></tr></thead><tbody></tbody></table></div>
+  <p>Riemann's step was to let <i>s</i> be a complex number, <i>s</i> = σ + <i>it</i>, and to extend zeta to places where the sum no longer settles down. There, zeta can equal zero. The zeros that matter all lie in the strip where σ is between 0 and 1.</p>
+</section>
+
+<section>
+  <h2>3. Look for the zeros</h2>
+  <p>Fix σ and let <i>t</i> climb from 0. The value of ζ(σ + <i>it</i>) traces a looping path. At σ = ½ the path keeps passing exactly through the origin, and each pass is a zero. Move σ away from ½ and the path misses.</p>
+  <div class="controls">
+    <label>σ = <output id="sigma-out"></output><input id="sigma" type="range" min="0.1" max="0.9" step="0.01" value="0.5"></label>
+    <label>t up to <output id="t-out"></output><input id="t" type="range" min="1" max="60" step="0.1" value="35"></label>
+    <div class="buttons"><button id="play" type="button">Play</button><button id="half" type="button">Set σ to ½</button></div>
+  </div>
+  <div class="pair">
+    <figure><figcaption>Path of ζ(σ + <i>it</i>) in the complex plane</figcaption><div class="chart" id="chart-path"></div></figure>
+    <figure><figcaption>Distance from zero, |ζ(σ + <i>it</i>)|</figcaption><div class="chart" id="chart-size"></div></figure>
+  </div>
+  <p class="readout" id="zeros-out" aria-live="polite"></p>
+</section>
+
+<section>
+  <h2>4. The zeros rebuild the primes</h2>
+  <p>This is why the zeros matter. Each one adds a wave. Start with a straight line, add the waves, and the staircase of primes appears. The staircase here is Chebyshev's ψ(<i>x</i>), which goes up by log <i>p</i> at every power of a prime <i>p</i>.</p>
+  <div class="controls"><label>Zeros used: <output id="k-out"></output><input id="k" type="range" min="0" max="100" step="1" value="10"></label></div>
+  <div class="chart" id="chart-psi"></div>
+  <p class="readout" id="psi-out" aria-live="polite"></p>
+</section>
+
+<section>
+  <h2>5. What if one zero were off the line?</h2>
+  <p>A zero's real part σ sets how fast its wave grows: like <i>x</i><sup>σ</sup>. When all of them sit at ½, no wave outgrows √<i>x</i>. Here the error in the prime count, ψ(<i>x</i>) − <i>x</i>, is divided by √<i>x</i>. The real error stays small. Move the first zero off the line and see what would happen instead.</p>
+  <div class="controls"><label>Pretend the first zero is at σ = <output id="fake-out"></output><input id="fake" type="range" min="0.5" max="0.95" step="0.01" value="0.75"></label></div>
+  <div class="chart" id="chart-error"></div>
+  <p class="readout" id="error-out" aria-live="polite"></p>
+  <p class="note">The "pretend" line is simulated. It takes the real error, removes the first zero's wave, and adds the waves for σ and its mirror image 1 − σ, because zeros off the line would have to come in such pairs.</p>
+</section>
+
+<section>
+  <h2>What is known</h2>
+  <ul>
+    <li>Infinitely many zeros lie on the line. G. H. Hardy proved that in 1914. It doesn't rule out others off the line.</li>
+    <li>Every zero up to height 3 × 10<sup>12</sup> is on the line, checked by computer with rigorous error bounds (Platt and Trudgian, 2021).</li>
+    <li>No amount of checking proves it, because there are infinitely many zeros. It is one of the Clay Mathematics Institute's Millennium Problems, with a $1 million prize.</li>
+  </ul>
+  <details><summary>The first 100 zeros, as calculated on this page</summary><p>Each is at ½ + <i>it</i>. These are the values of <i>t</i>.</p><ol id="zero-list"></ol></details>
+</section>
+</main>
+<div id="tooltip" hidden></div>
+<script src="zeta.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
