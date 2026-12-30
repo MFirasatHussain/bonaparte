@@ -151,7 +151,8 @@
   "scripts": {
     "compile": "tsc -p .",
     "watch": "tsc -w -p .",
-    "test": "tsc -p . && node --test test/unit.test.mjs test/harness.test.mjs test/engine.test.mjs test/guard.test.mjs",
+    "test": "tsc -p . && node --test test/unit.test.mjs test/harness.test.mjs test/engine.test.mjs test/guard.test.mjs test/bench.test.mjs",
+    "bench": "tsc -p . && node benchmarks/quick/bench.mjs",
     "package": "node scripts/release.mjs --no-install",
     "release": "node scripts/release.mjs"
   },

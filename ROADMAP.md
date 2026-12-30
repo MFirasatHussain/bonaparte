@@ -8,11 +8,6 @@ a feature, never as an item of their own. The one exception is the model bench, 
 
 ## Next
 
-- [ ] Model bench: `npm run bench -- --model <name>` runs 10 small coding tasks through the real
-      agent loop in `src/agent.ts`, on temporary copies, and prints a table: solved or not, tool calls
-      that failed, steps and seconds. It must run on the laptop with only Ollama, without VS Code.
-      Start with tasks of the kinds in README.md: explain, find, fix a wrong result, small edit,
-      change in several files, and one request where no file may change.
 - [ ] Offer to run the project's tests after an approved edit. Ask first, every time, and show the output.
 - [ ] Keep chats when VS Code closes, and reopen the last one.
 - [ ] Undo the last approved edit from the chat.
@@ -23,6 +18,7 @@ a feature, never as an item of their own. The one exception is the model bench, 
 
 These need Ollama and the graphics card, so a cloud run can't do them. Results go in the table.
 Give each model the same tasks and at least 3 tries, because results vary between tries.
+Use `npm run bench -- --model <name>`, which does 3 tries and prints the row for the table.
 
 - [ ] Baseline: `qwen3.5:4b`, the current Fast model.
 - [ ] Hermes 3 3B: `ollama pull hermes3:3b` (2.0 GB). Hermes models are tuned for tool calls, which is
@@ -43,3 +39,6 @@ A model replaces the default only if it solves more tasks and isn't much slower.
 - Turn on planning by default, if the bench shows that it helps.
 
 ## Done
+
+- [x] Model bench: `npm run bench -- --model <name>` gives a model 10 small tasks through the real agent
+      loop, with only Ollama. (2026-12-30)

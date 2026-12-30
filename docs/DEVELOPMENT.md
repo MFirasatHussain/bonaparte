@@ -36,11 +36,26 @@ To go back to an older version, run `code --install-extension dist/bonaparte-<ve
 - `src/tools.ts`: what the model can do, and the workspace boundary
 - `src/extension.ts`: chat panel, diffs, saving, and errors after an edit
 - `src/voice.ts`: voice input
+- `benchmarks/quick/`: the model bench
 - `media/`: the chat page. `markdown.js` reads the model's formatting, `chat.js` shows it
 
 ## Tests
 
 `npm test` needs neither VS Code nor Ollama. `test/vscode.test.js` runs in VS Code through `--extensionTestsPath`, with `sample` as the workspace. It fixes the bug in `sample/src/math.ts`, so put `a - b` back afterwards. Set `LCA_LOG` to a file to see its progress. Set `LCA_STRONG` to a model file to test Strong instead, and `LCA_PLAN=1` to test planning. When running it through F5, set `LCA_NO_CHECKER=1`, because VS Code's TypeScript checker reported nothing there.
+
+## Compare models
+
+`npm run bench -- --model qwen3.5:4b` gives an Ollama model 10 small tasks: explain, find, fix, edit, change several files, and one request where no file may change. It needs only Ollama and Node.js, not VS Code. Get the model first with `ollama pull`.
+
+The model works through the same agent as in the chat, with the default settings, on temporary copies of a tiny project. Every edit is approved automatically there. The code it writes is then tested in the same locked-down process that [planning](#planning-experimental) uses.
+
+- Each task gets 3 tries, because results vary. Change that with `--tries 5`. Three tries are still a small test, so a difference of a few tasks means little.
+- A task counts as solved only if the result is right and no other file was changed. For questions, the bench only looks for the facts that a right answer must mention.
+- **Failed calls** are tool calls that gave the model an error, such as a wrong path. **Steps** are the model's replies.
+- A try ends after 5 minutes, and counts as not solved.
+- It stops without a result if Ollama keeps failing, or if memory or disk space runs out. Unlike in VS Code, the model doesn't see new errors after an edit.
+
+The last line fits the table in `ROADMAP.md`. The tasks are in `benchmarks/quick/tasks.mjs`.
 
 ## How it works
 
