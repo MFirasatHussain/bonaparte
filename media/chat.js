@@ -151,6 +151,7 @@ const TOOLS = {
   edit_file: ['edit', 'Edit'],
   create_file: ['add', 'New file'],
   check: ['run', 'Ran check:'],
+  tests: ['run', 'Ran tests:'],
 };
 
 const handlers = {
@@ -230,6 +231,7 @@ const handlers = {
   toolEnd: m => update(() => {
     tool.append(make('pre', '', m.output));
     tool.classList.remove('running');
+    if (m.open) { tool.open = true; tool.lastChild.scrollTop = tool.lastChild.scrollHeight; }
     if (m.ok) return;
     tool.classList.add('failed');
     tool.querySelector('.tool-name').append(' (failed)');
@@ -259,6 +261,18 @@ const handlers = {
     card.dataset.check = 'yes';
     log.scrollTop = log.scrollHeight;
   },
+  offerTests: m => {
+    const decide = approved => () => vscode.postMessage({ type: 'decide', id: m.id, approved });
+    const card = add(make('div', 'approval',
+      make('div', 'approval-title', icon('run'), make('span', '', 'Run the tests with ', make('strong', '', m.command), '?')),
+      ...(m.scripts ? [make('pre', 'check', m.scripts)] : []),
+      make('p', '', 'This runs your project\'s own code in your real project folder, and it can do anything that you can.'),
+      make('div', 'buttons', button('primary', 'check', 'Run tests', decide(true)), button('secondary', 'cross', 'Not now', decide(false)))));
+    card.dataset.id = m.id;
+    card.dataset.path = m.command;
+    card.dataset.tests = 'yes';
+    log.scrollTop = log.scrollHeight;
+  },
   plan: m => update(() => {
     endReply();
     plan ??= log.appendChild(make('section', 'plan'));
@@ -274,7 +288,8 @@ const handlers = {
     const card = [...log.querySelectorAll('.approval')].find(c => c.dataset.id === m.id);
     if (!card) return;
     card.className = `decided ${m.approved ? 'approved' : 'rejected'}`;
-    card.replaceChildren(icon(m.approved ? 'hat' : 'cross'), make('span', '', card.dataset.check ? (m.approved ? 'You let the check run on ' : 'Not running ') : m.approved ? 'You approved the change to ' : 'Rejected the change to ', make('span', 'detail', card.dataset.path)));
+    const [yes, no] = card.dataset.tests ? ['You agreed to run ', 'Not running '] : card.dataset.check ? ['You let the check run on ', 'Not running '] : ['You approved the change to ', 'Rejected the change to '];
+    card.replaceChildren(icon(m.approved ? 'hat' : 'cross'), make('span', '', m.approved ? yes : no, make('span', 'detail', card.dataset.path)));
   },
 };
 

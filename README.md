@@ -45,6 +45,7 @@ Then try one of these:
 
 - **Work with your code.** It lists, searches and reads files, edits them, and creates new ones.
 - **Notice its own mistakes.** If an approved edit causes new errors in VS Code, the model sees them and can suggest a fix. You approve that too.
+- **Run your tests, if you say yes.** After a request that changed files, it offers to run your project's tests and shows the output. If they fail, ask it to fix that.
 - **Find its way around.** Click **Create a project map** and it writes `CONTEXT.md`, a short guide to what is in each file. The model gets it with every request.
 - **Think first.** Turn on **Think** for harder requests. Replies take about twice as long.
 - **Handle long chats.** When the chat fills the model's memory, older messages are shortened to notes. Click the percentage under the message box to do it sooner.
@@ -92,7 +93,8 @@ You don't need to set anything up. On a Mac or Linux it checks only the disk spa
 
 - **Your code stays on your PC.** Bonaparte sends it only to the Ollama address in your settings, which is your own PC by default. It has no telemetry.
 - **You approve every change.** The model can't save a file by itself.
-- **It stays in your project.** It can't read or change files outside the open folder, and it can't run commands. Only the experimental planning mode can run your project's code to test a fix, on a temporary copy, and it asks first.
+- **It stays in your project.** It can't read or change files outside the open folder, and the model can't run commands.
+- **It asks before it runs your code.** After an edit, Bonaparte offers to run your project's tests. They run in your real project and can do anything that you can, so it shows the command and asks every time. The experimental planning mode can also run code to test a fix, on a temporary copy, and it asks first too.
 - **Voice uses VS Code's dictation.** By default, VS Code can send dictated text to an online service. Bonaparte asks before the first use, then sets dictation to work only on your PC. This changes VS Code's dictation settings everywhere.
 
 ## Get better results
@@ -128,7 +130,7 @@ Anything else? [Open an issue](https://github.com/MFirasatHussain/bonaparte/issu
 
 ## Limits
 
-- It can't run commands or your tests.
+- The model can't run commands. Bonaparte can run your tests, but only for Node.js projects with a `test` script, Rust and Go.
 - It uses only the first folder of a workspace.
 - Chats aren't saved when you close VS Code.
 

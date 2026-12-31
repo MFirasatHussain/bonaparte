@@ -8,7 +8,6 @@ a feature, never as an item of their own. The one exception is the model bench, 
 
 ## Next
 
-- [ ] Offer to run the project's tests after an approved edit. Ask first, every time, and show the output.
 - [ ] Keep chats when VS Code closes, and reopen the last one.
 - [ ] Undo the last approved edit from the chat.
 - [ ] Attach the open file or the selected lines to a request.
@@ -33,6 +32,7 @@ A model replaces the default only if it solves more tasks and isn't much slower.
 
 ## Ideas
 
+- Offer the tests in more projects, such as Python ones, or with a setting for the command.
 - Show how long each reply took and which model wrote it.
 - Repair common mistakes in tool calls, such as a wrong path or text that nearly matches, before
   sending the error back to the model.
@@ -40,5 +40,7 @@ A model replaces the default only if it solves more tasks and isn't much slower.
 
 ## Done
 
+- [x] Offer to run the project's tests after a request that changed files. It asks every time and shows the
+      output. (2026-12-31)
 - [x] Model bench: `npm run bench -- --model <name>` gives a model 10 small tasks through the real agent
       loop, with only Ollama. (2026-12-30)

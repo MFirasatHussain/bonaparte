@@ -32,6 +32,7 @@ To go back to an older version, run `code --install-extension dist/bonaparte-<ve
 - `src/agent.ts`: the agent loop, system prompt, project map and compacting
 - `src/harness.ts`: sorting requests, checklists, and the prompts for each step
 - `src/check.ts`: the copy of the project, and the locked-down process that runs checks in it
+- `src/tests.ts`: finds the project's test command, and runs it after the user agrees
 - `src/context.ts`: what the model sees of the chat, and how space is freed
 - `src/tools.ts`: what the model can do, and the workspace boundary
 - `src/extension.ts`: chat panel, diffs, saving, and errors after an edit
@@ -62,6 +63,15 @@ The last line fits the table in `ROADMAP.md`. The tasks are in `benchmarks/quick
 ### After an edit
 
 When you approve an edit, the file opens in a tab, because VS Code only checks open files for errors. If the edit causes new errors, the model sees them and can fix them. You approve that fix too.
+
+### Running the tests
+
+When a request has ended and at least one edit was saved, Bonaparte offers to run the project's tests. It asks once per request rather than after each edit, because tests often fail halfway through a change. Sending another message counts as a no.
+
+- The command comes from the top folder of the project: the `test` script in `package.json` (with npm, pnpm, Yarn or Bun, depending on the lock file), `cargo test` for `Cargo.toml`, or `go test ./...` for `go.mod`. If there is none, nothing is offered. The model can't choose or change the command.
+- The tests run in the real project with the user's own rights, unlike the checks in [planning](#planning-experimental). The card shows the scripts behind the command.
+- They stop after 5 minutes, or when you click Stop, together with everything they started. `CI` is set, so that test runners don't wait for file changes.
+- The model gets the result with the user's next message. From a long output it gets only the lines about failures and the end.
 
 ### Long chats
 

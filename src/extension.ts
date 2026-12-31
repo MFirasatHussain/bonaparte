@@ -5,6 +5,7 @@ import { Agent, AgentConfig, AgentEvents, mapPrompt, readMap } from './agent';
 import { Engine, STRONG_CONTEXT, windows } from './engine';
 import { isLocal, MemoryGuard } from './guard';
 import { listModels, preload, unload } from './ollama';
+import { failures, runTests, TestCommand, testCommand } from './tests';
 import { Host } from './tools';
 import { Voice } from './voice';
 
@@ -32,6 +33,9 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
   private readonly diffs = new Map<string, string>();
   private errorsBefore = new Map<string, string>();
   private errorsAtStart = new Map<string, string>();
+  private edited = false; // Whether an edit was saved since the tests were last offered.
+  private offer?: (approved: boolean) => void; // An offer to run the tests that has no answer yet.
+  private tested = ''; // The last test result, until the model has been told.
   private warmedAt = 0;
   private thinkingShown = false;
   private nextId = 1;
@@ -182,6 +186,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     this.stop();
     await this.running?.done;
     this.agent.reset();
+    this.edited = false;
+    this.tested = '';
     this.post({ type: 'clear' });
   }
 
@@ -191,6 +197,37 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     if (command === '/compact') return this.compact();
     if (!command) return;
     await this.start(signal => this.runAgent(prompt.trim(), signal));
+    await this.offerTests();
+  }
+
+  /** Asks whether to run the project's tests, once a request that changed files has ended. Any other request counts as a no. */
+  private async offerTests() {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const found = this.edited && root ? await testCommand(root) : undefined;
+    if (!root || !found || !this.edited || this.running) return;
+    this.edited = false;
+    const id = String(this.nextId++);
+    this.offer = approved => {
+      this.offer = undefined;
+      this.approvals.delete(id);
+      this.post({ type: 'decided', id, approved });
+      if (approved) void this.test(found, root);
+    };
+    this.approvals.set(id, this.offer);
+    this.post({ type: 'offerTests', id, ...found });
+  }
+
+  private async test({ command }: TestCommand, root: string) {
+    await this.start(async signal => {
+      this.post({ type: 'tool', name: 'tests', detail: command });
+      const { state, output } = await runTests(command, root, signal);
+      const shown = output.length > 20_000 ? `[Only the end is shown.]\n${output.slice(-20_000)}` : output || 'No output.';
+      this.post({ type: 'toolEnd', ok: state === 'passed', open: state !== 'passed', output: shown });
+      signal.throwIfAborted();
+      const result = { passed: 'passed', failed: 'failed', late: "didn't finish within 5 minutes", stopped: '' }[state];
+      this.post({ type: 'notice', text: state === 'passed' ? 'The tests passed.' : `The tests ${result}. The model sees the output with your next message, so you can just ask it to fix this.` });
+      this.tested = `\n\n[After your last change the user ran "${command}". The tests ${result}.${state === 'passed' ? '' : ` Output:\n${failures(output)}`}]`;
+    });
   }
 
   /** Has the model write the project map, or bring it up to date. */
@@ -226,6 +263,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
   /** Runs one job at a time, and shows its errors in the chat. */
   private async start(job: (signal: AbortSignal) => Promise<void>) {
     if (this.running) return;
+    this.offer?.(false);
     const abort = new AbortController();
     const done = (async () => {
       this.post({ type: 'busy', busy: true });
@@ -271,12 +309,16 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     const inWorkspace = active?.scheme === 'file' && vscode.workspace.getWorkspaceFolder(active)?.index === 0;
     const context = inWorkspace ? `\n\n[File open in the editor: ${vscode.workspace.asRelativePath(active, false)}]` : '';
 
+    this.edited = false;
     this.post({ type: 'user', text: prompt });
     const { config, events, release } = await this.prepare(signal);
     try {
       this.errorsAtStart = this.errors();
-      await this.agent.run(prompt + context, config, events, signal);
+      const { tested } = this;
+      this.tested = '';
+      await this.agent.run(prompt + context + tested, config, events, signal);
     } finally {
+      if (signal.aborted) this.edited = false; // The work may be half done.
       release();
     }
   }
@@ -311,7 +353,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
       if (approved) {
         this.errorsBefore = this.errors();
         await this.save(file, before, after);
-        saved = true;
+        saved = this.edited = true;
       }
       return approved;
     } finally {
