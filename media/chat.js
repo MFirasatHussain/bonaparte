@@ -173,6 +173,17 @@ const handlers = {
     $('map').setAttribute('aria-label', m.map === 'none' ? 'Add a project map' : 'Update the project map, CONTEXT.md');
   },
   clear: () => { reply = tool = plan = undefined; log.replaceChildren(); setStatus(''); $('usage').hidden = true; input.focus(); },
+  /** Shows a chat again from the messages that made it, on a page that was just loaded. */
+  restore: m => {
+    reply = tool = plan = undefined;
+    log.replaceChildren();
+    for (const post of m.posts) {
+      if (post.type === 'user') handlers.busy({ busy: false }); // Ends the request before it.
+      handlers[post.type]?.(post);
+    }
+    handlers.busy(m);
+    log.scrollTop = log.scrollHeight;
+  },
   usage: m => {
     const percent = Math.min(100, Math.round((m.used / m.limit) * 100));
     $('usage').hidden = false;

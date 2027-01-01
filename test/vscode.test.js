@@ -38,6 +38,7 @@ exports.run = async () => {
     });
     await vscode.commands.executeCommand('bonaparte.open');
     await ready;
+    await chat.newChat(); // VS Code may have reopened the chat of an earlier run.
 
     const prompt = 'The add function returns the wrong result. Find it and fix it.';
     await chat.ask(prompt);

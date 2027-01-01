@@ -32,6 +32,7 @@ To go back to an older version, run `code --install-extension dist/bonaparte-<ve
 - `src/agent.ts`: the agent loop, system prompt, project map and compacting
 - `src/harness.ts`: sorting requests, checklists, and the prompts for each step
 - `src/check.ts`: the copy of the project, and the locked-down process that runs checks in it
+- `src/saved.ts`: keeps the chat for the next time VS Code opens
 - `src/tests.ts`: finds the project's test command, and runs it after the user agrees
 - `src/context.ts`: what the model sees of the chat, and how space is freed
 - `src/tools.ts`: what the model can do, and the workspace boundary
@@ -82,6 +83,15 @@ The model can only see a limited amount of text at once (16,384 tokens by defaul
 - To compact at any time, click the percentage or send `/compact`. To start over, send `/new`.
 
 You can still read the whole chat after a compact. Only what the model sees changes.
+
+### Keeping the chat
+
+The chat is saved as `chat.json` in the folder that VS Code keeps for each project (`workspaceStorage`), whenever a request ends. It holds two things: what the panel showed, so that a new page can show it again, and what the model knows.
+
+- When VS Code closes during a request, the request is stopped and the chat saved up to there. After a crash, the request that was running is missing from the chat, but edits you approved are in your files.
+- The model's copy leaves out long tool output, such as files it read, because they may have changed since. It can read them again.
+- A new chat deletes the file.
+- The panel shows at most about 1,000 messages and steps again. In a longer chat the oldest requests are left out.
 
 ### Project map
 

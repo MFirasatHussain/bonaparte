@@ -20,6 +20,25 @@ export class Conversation {
   private readonly changed = new Set<string>();
   private charsPerToken = 2.6; // Low, so the first estimates err towards too many tokens.
 
+  /** For the next session. Long tool output is left out, because files may have changed by then. */
+  toJSON() {
+    const messages = this.messages.map(m => m.role === 'tool' && m.content.length > KEEP_SHORT ? { ...m, content: REMOVED } : m);
+    return { messages, earlier: this.earlier, changed: [...this.changed], charsPerToken: this.charsPerToken };
+  }
+
+  /** The chat from an earlier session. Throws if it can't be used. */
+  static from(saved: any): Conversation {
+    const strings = (list: unknown) => Array.isArray(list) && list.every(s => typeof s === 'string');
+    const messages = Array.isArray(saved?.messages) && saved.messages.every((m: any) => typeof m?.role === 'string' && typeof m.content === 'string');
+    if (!messages || !strings(saved.earlier) || !strings(saved.changed) || !(saved.charsPerToken >= 1)) throw new Error('This is not a saved chat.');
+    const chat = new Conversation();
+    chat.messages = saved.messages;
+    chat.earlier = saved.earlier;
+    for (const path of saved.changed) chat.changed.add(path);
+    chat.charsPerToken = saved.charsPerToken;
+    return chat;
+  }
+
   add(message: Message) {
     this.messages.push(message);
   }

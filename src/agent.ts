@@ -99,6 +99,17 @@ export class Agent {
     this.files = undefined;
   }
 
+  /** What the model knows of the chat, to keep for the next session. */
+  save(): unknown {
+    return this.chat.toJSON();
+  }
+
+  /** Goes on with a saved chat. Throws if it can't be used, and then the chat stays as it was. */
+  restore(saved: unknown) {
+    this.chat = Conversation.from(saved);
+    this.files = undefined; // The project may have changed since.
+  }
+
   /** What is the same in every request, and how much room it leaves. */
   private setup(config: AgentConfig) {
     const tools = config.root ? toolDefinitions : undefined;

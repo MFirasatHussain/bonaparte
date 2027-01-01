@@ -49,6 +49,7 @@ Then try one of these:
 - **Find its way around.** Click **Create a project map** and it writes `CONTEXT.md`, a short guide to what is in each file. The model gets it with every request.
 - **Think first.** Turn on **Think** for harder requests. Replies take about twice as long.
 - **Handle long chats.** When the chat fills the model's memory, older messages are shortened to notes. Click the percentage under the message box to do it sooner.
+- **Pick up where you left off.** When you reopen VS Code, your last chat in that project is still there.
 - **Take dictation.** Click the microphone and speak.
 
 ## Fast and Strong
@@ -95,6 +96,7 @@ You don't need to set anything up. On a Mac or Linux it checks only the disk spa
 - **You approve every change.** The model can't save a file by itself.
 - **It stays in your project.** It can't read or change files outside the open folder, and the model can't run commands.
 - **It asks before it runs your code.** After an edit, Bonaparte offers to run your project's tests. They run in your real project and can do anything that you can, so it shows the command and asks every time. The experimental planning mode can also run code to test a fix, on a temporary copy, and it asks first too.
+- **Your last chat is kept on your PC.** It is saved in VS Code's own storage folder, not in your project, and can include parts of your files. Starting a new chat deletes it.
 - **Voice uses VS Code's dictation.** By default, VS Code can send dictated text to an online service. Bonaparte asks before the first use, then sets dictation to work only on your PC. This changes VS Code's dictation settings everywhere.
 
 ## Get better results
@@ -132,7 +134,7 @@ Anything else? [Open an issue](https://github.com/MFirasatHussain/bonaparte/issu
 
 - The model can't run commands. Bonaparte can run your tests, but only for Node.js projects with a `test` script, Rust and Go.
 - It uses only the first folder of a workspace.
-- Chats aren't saved when you close VS Code.
+- It keeps only the last chat of each project, and none when no folder is open.
 
 ## Contributing
 

@@ -5,6 +5,7 @@ import { Agent, AgentConfig, AgentEvents, mapPrompt, readMap } from './agent';
 import { Engine, STRONG_CONTEXT, windows } from './engine';
 import { isLocal, MemoryGuard } from './guard';
 import { listModels, preload, unload } from './ollama';
+import { forgetChat, loadChat, Post, record, saveChat } from './saved';
 import { failures, runTests, TestCommand, testCommand } from './tests';
 import { Host } from './tools';
 import { Voice } from './voice';
@@ -36,6 +37,9 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
   private edited = false; // Whether an edit was saved since the tests were last offered.
   private offer?: (approved: boolean) => void; // An offer to run the tests that has no answer yet.
   private tested = ''; // The last test result, until the model has been told.
+  private posts: Post[] = []; // The chat as the panel shows it.
+  private reopened = false; // Whether the chat is from an earlier session, until the user has been told.
+  private saveFailed = false;
   private warmedAt = 0;
   private thinkingShown = false;
   private nextId = 1;
@@ -51,8 +55,18 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     tell: text => this.post({ type: 'notice', text }),
   });
 
-  constructor(private readonly extensionUri: vscode.Uri, storage: vscode.Uri) {
+  /** The chat is kept in `chatFile`. Without one, such as when no folder is open, it ends with VS Code. */
+  constructor(private readonly extensionUri: vscode.Uri, storage: vscode.Uri, private readonly chatFile?: string) {
     this.engine = new Engine(path.join(storage.fsPath, 'engine.json'), why => this.post({ type: 'notice', text: why }));
+    const saved = chatFile ? loadChat(chatFile) : undefined;
+    if (!saved) return;
+    try {
+      this.agent.restore(saved.agent);
+      ({ posts: this.posts, tested: this.tested, nextId: this.nextId } = saved);
+      this.reopened = true;
+    } catch {
+      // It can't be used, so this starts a new chat.
+    }
   }
 
   // ---- Chat panel ----
@@ -87,13 +101,18 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
 </body></html>`;
   }
 
-  private post(message: unknown) {
+  private post(message: Post) {
+    // Outside a request, notices are about this moment, such as that Ollama isn't running.
+    if (message.type !== 'notice' || this.running) this.posts = record(this.posts, message);
     this.posted.fire(message);
     void this.view?.webview.postMessage(message);
   }
 
   receive(m: any) {
-    if (m.type === 'ready') void this.checkOllama();
+    if (m.type === 'ready') {
+      this.showChat();
+      void this.checkOllama();
+    }
     else if (m.type === 'ask') void this.ask(String(m.text));
     else if (m.type === 'typing') void this.warmUp();
     else if (m.type === 'think') void this.setThink(m.on === true);
@@ -103,6 +122,30 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     else if (m.type === 'compact') void this.compact();
     else if (m.type === 'stop') this.stop();
     else if (m.type === 'decide') this.approvals.get(m.id)?.(m.approved === true);
+  }
+
+  /** Fills a new page with the chat so far: after a restart, or when VS Code loads the panel again. */
+  private showChat() {
+    if (!this.posts.length) return;
+    this.post({ type: 'restore', posts: this.posts, busy: !!this.running });
+    if (this.reopened) this.post({ type: 'notice', text: 'This is your last chat. Send a message to go on with it, or click + to start a new one.' });
+    this.reopened = false;
+  }
+
+  private saveChat() {
+    if (!this.chatFile || !this.posts.some(p => p.type === 'user')) return;
+    try {
+      saveChat(this.chatFile, { version: 1, posts: this.posts, agent: this.agent.save(), tested: this.tested, nextId: this.nextId });
+    } catch (e) {
+      if (!this.saveFailed) this.post({ type: 'notice', text: `This chat can't be kept for when you reopen VS Code. ${e instanceof Error ? e.message : e}` });
+      this.saveFailed = true;
+    }
+  }
+
+  /** Stops the current request, and waits until the chat has been saved. */
+  async close() {
+    this.stop();
+    await this.running?.done;
   }
 
   /** Reads the project map and shows under the message box whether there is one. */
@@ -188,7 +231,10 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     this.agent.reset();
     this.edited = false;
     this.tested = '';
+    this.posts = [];
+    this.reopened = false;
     this.post({ type: 'clear' });
+    if (this.chatFile) forgetChat(this.chatFile);
   }
 
   async ask(prompt: string): Promise<void> {
@@ -272,6 +318,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
       } catch (e) {
         this.post({ type: 'notice', text: abort.signal.aborted ? 'Stopped.' : e instanceof Error ? e.message : String(e) });
       } finally {
+        this.saveChat();
         this.running = undefined;
         this.post({ type: 'busy', busy: false });
       }
@@ -442,8 +489,11 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
   }
 }
 
+let active: ChatView | undefined;
+
 export function activate(context: vscode.ExtensionContext) {
-  const chat = new ChatView(context.extensionUri, context.globalStorageUri);
+  // VS Code keeps a storage folder for each project, outside the project itself.
+  const chat = active = new ChatView(context.extensionUri, context.globalStorageUri, context.storageUri && path.join(context.storageUri.fsPath, 'chat.json'));
   void chat.engine.cleanUp();
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('bonaparte.chat', chat, { webviewOptions: { retainContextWhenHidden: true } }),
@@ -454,3 +504,6 @@ export function activate(context: vscode.ExtensionContext) {
   );
   return { chat };
 }
+
+/** VS Code waits a few seconds for this when it closes. */
+export const deactivate = () => active?.close();

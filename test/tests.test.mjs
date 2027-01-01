@@ -2,22 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
-import Module, { createRequire } from 'node:module';
+import { createRequire } from 'node:module';
+import { chatPanel, ollama, project, until } from './panel.mjs';
 const require = createRequire(import.meta.url);
 const { failures, runTests, testCommand } = require('../out/tests.js');
 
 const never = new AbortController().signal;
-function project(t, files) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bonaparte-tests-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
-  for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(root, name), typeof content === 'string' ? content : JSON.stringify(content));
-  return root;
-}
 const scripts = s => ({ 'package.json': { scripts: s } });
-const until = async (what, ms = 10_000) => { for (const end = Date.now() + ms; !what();) { assert.ok(Date.now() < end, 'took too long'); await new Promise(r => setTimeout(r, 20)); } };
 
 test('the test command comes from the project, and the scripts behind it are shown', async t => {
   const command = files => testCommand(project(t, files));
@@ -83,68 +75,28 @@ test('the model gets the lines about failures from a long output', () => {
   assert.ok(text.length <= 3010);
 });
 
-/** The chat panel's own code, on a stand-in for VS Code that saves files and opens nothing. */
-function chatPanel(t, root, baseUrl) {
-  const uri = file => ({ scheme: 'file', fsPath: file, toString: () => file });
-  const folder = { uri: uri(root), index: 0 };
-  const vscode = {
-    EventEmitter: class { fire() {} },
-    Uri: { file: uri, from: uri },
-    Range: class {},
-    WorkspaceEdit: class { replace(u, _, text) { this.apply = () => fs.writeFileSync(u.fsPath, text); } },
-    commands: { executeCommand: async () => {} },
-    languages: { getDiagnostics: () => [], onDidChangeDiagnostics: () => ({ dispose() {} }) },
-    window: { showTextDocument: async () => {}, tabGroups: { all: [], close: async () => {} } },
-    workspace: {
-      workspaceFolders: [folder],
-      getConfiguration: () => ({ get: (key, other) => key === 'baseUrl' ? baseUrl : other }),
-      openTextDocument: async u => ({ getText: () => fs.readFileSync(u.fsPath, 'utf8'), positionAt: () => 0, save: async () => true }),
-      applyEdit: async e => { e.apply(); return true; },
-    },
-  };
-  const load = Module._load;
-  Module._load = (name, ...rest) => name === 'vscode' ? vscode : load(name, ...rest);
-  t.after(() => { Module._load = load; });
-  const { ChatView } = require('../out/extension.js');
-  const chat = new ChatView(uri(root), uri(root));
-  chat.guard.watch = () => {}; // The free memory of the PC that runs this must not matter.
-  chat.newErrors = async () => []; // The real one waits 2 seconds for the editor.
-  const posts = [];
-  chat.post = m => { posts.push(m); if (m.type === 'approval') setImmediate(() => chat.receive({ type: 'decide', id: m.id, approved: chat.approve !== false })); };
-  return { chat, posts, last: type => posts.findLast(m => m.type === type), count: type => posts.filter(m => m.type === type).length };
-}
-
 test('after an approved edit the chat offers the tests, runs them only on a yes, and tells the model once', async t => {
   const root = project(t, { 'a.js': 'let n = 1;', 'run.js': 'require("fs").appendFileSync("ran", "x"); console.log("n is wrong"); process.exit(1)', ...scripts({ test: 'node run.js' }) });
   const ran = () => fs.existsSync(path.join(root, 'ran')) ? fs.readFileSync(path.join(root, 'ran'), 'utf8').length : 0;
-  const requests = [];
-  let replies = [];
-  const server = http.createServer(async (req, res) => {
-    let body = '';
-    for await (const c of req) body += c;
-    requests.push(JSON.parse(body));
-    res.end(JSON.stringify({ message: replies.shift(), done: true }) + '\n');
-  });
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  t.after(() => { server.closeAllConnections(); server.close(); });
-  const { chat, posts, last, count } = chatPanel(t, root, `http://127.0.0.1:${server.address().port}`);
+  const { baseUrl, requests, replies } = await ollama(t);
+  const { chat, posts, last, count } = chatPanel(t, root, baseUrl);
   const says = { content: 'Done.' };
   const edit = (from, to) => ({ content: '', tool_calls: [{ function: { name: 'edit_file', arguments: { path: 'a.js', old_text: `n = ${from}`, new_text: `n = ${to}` } } }] });
   const asked = () => requests.at(-1).messages.findLast(m => m.role === 'user').content;
   const idle = () => until(() => !last('busy').busy);
 
-  replies = [says];
+  replies.push(says);
   await chat.ask('What is n?');
   assert.equal(count('offerTests'), 0, 'no edit, no offer');
 
   chat.approve = false;
-  replies = [edit(1, 2), says];
+  replies.push(edit(1, 2), says);
   await chat.ask('Make it 2');
   assert.equal(count('offerTests'), 0, 'a rejected edit, no offer');
   chat.approve = true;
 
   // Two edits in one request give one offer, after the last reply.
-  replies = [edit(1, 2), edit(2, 3), says];
+  replies.push(edit(1, 2), edit(2, 3), says);
   await chat.ask('Make it 2, then 3');
   assert.equal(count('offerTests'), 1);
   assert.equal(posts.at(-1).type, 'offerTests');
@@ -157,7 +109,7 @@ test('after an approved edit the chat offers the tests, runs them only on a yes,
   assert.equal(ran(), 0, 'a no stays a no');
 
   // Sending another message is a no as well.
-  replies = [edit(3, 4), says, says];
+  replies.push(edit(3, 4), says, says);
   await chat.ask('Make it 4');
   const second = last('offerTests').id;
   await chat.ask('Thanks');
@@ -166,7 +118,7 @@ test('after an approved edit the chat offers the tests, runs them only on a yes,
   assert.equal(count('offerTests'), 2, 'and it is not offered again without a new edit');
   assert.equal(ran(), 0);
 
-  replies = [edit(4, 5), says, says, says];
+  replies.push(edit(4, 5), says, says, says);
   await chat.ask('Make it 5');
   chat.receive({ type: 'decide', id: last('offerTests').id, approved: true });
   await idle();
@@ -180,7 +132,7 @@ test('after an approved edit the chat offers the tests, runs them only on a yes,
   assert.equal(asked(), 'Thanks', 'the model hears it once');
 
   // A new chat takes the offer back.
-  replies = [edit(5, 6), says];
+  replies.push(edit(5, 6), says);
   await chat.ask('Make it 6');
   await chat.newChat();
   assert.equal(posts.at(-1).type, 'clear');

@@ -3,6 +3,35 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2027-01-01: Keep the last chat
+
+**What changed.** When VS Code reopens a project, the chat panel shows the last chat again, and the model still knows it. A line at
+the end says that you can go on with it or click + for a new one. The chat is saved when a request ends, in VS Code's own storage
+folder and not in the project. A new chat deletes it. The code is in `src/saved.ts`. The chat also comes back now if VS Code
+loads the panel again while it is open, for example after the panel is moved. Before, the panel would have been empty then.
+
+**Why.** It was first under Next. It is the first half of that item: a list of earlier chats needs its own buttons, so it is now a separate
+item at the top of Next. The model's copy leaves out long tool output, because files may have changed since. That also frees space.
+
+**Tested.** `npm test` passes. New tests restart the panel's own code on a stand-in for VS Code and Ollama: the chat comes back, the
+model gets it with the next message, closing in the middle of a request keeps the chat and saves no edit, an unseen test result
+survives, and a damaged file starts a new chat. The chat page also ran in Chromium: a reopened chat was the same as the live one.
+
+**Not proven.** It has never run in a real VS Code window, through F5, or on Windows. In particular: whether VS Code waits long enough
+when it closes during a request. Whether a small model goes on well from an old chat is also unknown.
+
+**Try by hand.** On the laptop, with Ollama running:
+
+1. `git fetch`, `git switch auto/dev`, `git pull`, `npm install`
+2. Press F5. In the Bonaparte chat of the second window, send `The add function returns the wrong result. Find it and fix it.` and approve the edit.
+3. Close the second window, and press F5 again. Open the chat. Expect the same chat, with "This is your last chat." at the end.
+4. Send `Which file did you change?` The answer should be `src/math.ts`.
+5. Send `Explain how this project works`, and close the window while it is writing. Press F5 again. Expect that message at the end of
+   the chat, and maybe a part of the reply.
+6. Drag the Bonaparte panel to the other side bar. Expect the chat to still be there.
+7. Click **+**, close the window and press F5 again. Expect the welcome page.
+8. Put `a - b` back in `sample/src/math.ts`.
+
 ## 2026-12-31: Offer to run the tests
 
 **What changed.** When a request has ended and an edit was saved, the chat asks whether to run the project's tests, and shows
