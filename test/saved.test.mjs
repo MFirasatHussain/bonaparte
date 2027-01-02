@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chatPanel, ollama, project, until } from './panel.mjs';
 const require = createRequire(import.meta.url);
-const { loadChat, record, saveChat } = require('../out/saved.js');
+const { earlierChats, loadChat, pruneChats, record, saveChat, shelveChat } = require('../out/saved.js');
 
 const says = content => ({ content });
 const calls = (name, args) => ({ content: '', tool_calls: [{ function: { name, arguments: args } }] });
@@ -51,7 +51,7 @@ test('after a restart the panel shows the last chat, and the model still knows i
   assert.ok(!second.last('restore').posts.some(p => p.text?.startsWith('This is your last chat')));
 
   await second.chat.newChat();
-  assert.ok(!fs.existsSync(file), 'a new chat deletes the old one');
+  assert.ok(!fs.existsSync(file), 'the next session starts with the new chat');
   const third = open();
   third.chat.receive({ type: 'ready' });
   assert.equal(third.count('restore'), 0);
@@ -116,6 +116,91 @@ test('a damaged file starts a new chat, and a chat that cannot be saved still wo
   await chat.ask('Hi');
   assert.equal(posts.filter(p => p.type === 'notice' && /^This chat can't be kept/.test(p.text)).length, 1, 'said once');
   assert.equal(last('busy').busy, false);
+});
+
+test('a new chat keeps the one before it, and an earlier chat can be opened and deleted', async t => {
+  const { file, requests, replies, open } = await setup(t);
+  const { chat, posts, shown, last } = open();
+  const labels = () => { chat.chooseChat(); return shown.pick.items.map(i => i.label); };
+  chat.chooseChat();
+  assert.match(shown.messages.at(-1), /^There are no earlier chats/);
+
+  replies.push(says('One.'), edit, says('Two.'), says('Three.'));
+  await chat.ask('First\n  chat');
+  await chat.newChat();
+  await chat.newChat(); // An empty chat is not kept.
+  await chat.ask('What does $(document) do?');
+  const { nextId } = chat;
+  await chat.newChat();
+  await chat.ask('Third');
+  assert.deepEqual(labels(), ['What does \\$(document) do?', 'First chat'], 'newest first, without the current one');
+
+  const from = posts.length;
+  shown.pick.choose(1);
+  await until(() => last('restore'));
+  assert.equal(shown.pick.open, false);
+  assert.deepEqual(posts.slice(from).map(p => p.type), ['clear', 'restore'], 'the page drops the chat before it');
+  assert.deepEqual(last('restore').posts.filter(p => p.type !== 'usage').map(p => p.text), ['First\n  chat', 'One.']);
+  assert.equal(chat.nextId, nextId, 'IDs are not used twice');
+  assert.deepEqual(labels(), ['Third', 'What does \\$(document) do?'], 'the two chats changed places');
+
+  replies.push(says('Four.'));
+  await chat.ask('Go on');
+  assert.deepEqual(requests.at(-1).messages.slice(1).map(m => m.content.split('\n')[0]), ['First', 'One.', 'Go on'], 'the model knows this chat and no other');
+  const next = open(); // VS Code starts again.
+  next.chat.receive({ type: 'ready' });
+  assert.equal(next.last('restore').posts.findLast(p => p.type === 'text').text, 'Four.');
+
+  next.chat.chooseChat();
+  next.shown.pick.trash(0);
+  assert.deepEqual(next.shown.pick.items.map(i => i.label), ['What does \\$(document) do?']);
+  next.shown.pick.trash(0);
+  assert.equal(next.shown.pick.open, false, 'nothing left to choose');
+  assert.deepEqual(earlierChats(file), []);
+  assert.ok(loadChat(file), 'the current chat is still there');
+});
+
+test('opening an earlier chat stops the request, and a chat that cannot be read changes nothing', async t => {
+  const { root, file, requests, replies, open } = await setup(t);
+  const { chat, shown, last, count } = open();
+  replies.push(says('One.'), edit);
+  await chat.ask('First');
+  await chat.newChat();
+  const asked = chat.ask('Make n 2');
+  await until(() => requests.length === 3); // The edit was approved, and the model is at work again.
+  chat.chooseChat();
+  shown.pick.choose(0);
+  await asked;
+  await until(() => last('restore'));
+  assert.equal(last('restore').busy, false);
+  assert.equal(count('offerTests'), 0);
+  assert.match(fs.readFileSync(path.join(root, 'a.js'), 'utf8'), /^let n = 2;/);
+  const [stopped] = earlierChats(file);
+  assert.equal(stopped.title, 'Make n 2');
+  assert.equal(loadChat(stopped.file).posts.at(-1).text, 'Stopped.');
+
+  chat.chooseChat();
+  const good = loadChat(stopped.file);
+  for (const bad of ['{', JSON.stringify({ ...good, agent: null })]) {
+    fs.writeFileSync(stopped.file, bad);
+    const before = [count('clear'), shown.messages.length];
+    shown.pick.choose(0);
+    await until(() => shown.messages.length > before[1]);
+    assert.equal(count('clear'), before[0]);
+    assert.equal(loadChat(file).posts[0].text, 'First');
+  }
+  assert.ok(fs.existsSync(stopped.file));
+});
+
+test('only the newest earlier chats are kept', t => {
+  const file = path.join(project(t, {}), 'chat.json');
+  for (let i = 0; i < 5; i++) {
+    saveChat(file, { version: 1, posts: [{ type: 'user', text: `${i}` }], agent: {}, tested: '', nextId: 1 });
+    fs.utimesSync(file, 1000 + (i * 7) % 5, 1000 + (i * 7) % 5); // Ages 0, 2, 4, 1, 3
+    shelveChat(file);
+  }
+  pruneChats(file, 3);
+  assert.deepEqual(earlierChats(file).map(c => c.title), ['2', '4', '1']);
 });
 
 test('what is kept of the page: whole replies, one usage, and whole requests when it gets too long', () => {

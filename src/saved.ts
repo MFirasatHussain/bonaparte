@@ -52,7 +52,44 @@ export function saveChat(file: string, chat: SavedChat) {
   fs.renameSync(`${file}.new`, file);
 }
 
-export function forgetChat(file: string) {
-  fs.rmSync(file, { force: true });
+/** Earlier chats are in a folder next to the current one. */
+const earlierFolder = (file: string) => path.join(path.dirname(file), 'chats');
+
+export interface EarlierChat { file: string; title: string; at: number }
+
+function byAge(file: string): { file: string; at: number }[] {
+  const folder = earlierFolder(file);
+  if (!fs.existsSync(folder)) return [];
+  return fs.readdirSync(folder).filter(name => name.endsWith('.json'))
+    .map(name => ({ file: path.join(folder, name), at: fs.statSync(path.join(folder, name)).mtimeMs }))
+    .sort((a, b) => b.at - a.at);
+}
+
+/** The earlier chats, newest first. The title is the first request. Damaged files are left out. */
+export function earlierChats(file: string): EarlierChat[] {
+  return byAge(file).flatMap(chat => {
+    const title = loadChat(chat.file)?.posts.find(p => p.type === 'user')?.text;
+    return typeof title === 'string' ? [{ ...chat, title }] : [];
+  });
+}
+
+/** Moves the current chat to the earlier ones. It keeps its date, which is that of its last request. */
+export function shelveChat(file: string) {
   fs.rmSync(`${file}.new`, { force: true });
+  if (!fs.existsSync(file)) return;
+  fs.mkdirSync(earlierFolder(file), { recursive: true });
+  let id = Date.now();
+  while (fs.existsSync(path.join(earlierFolder(file), `${id}.json`))) id++;
+  fs.renameSync(file, path.join(earlierFolder(file), `${id}.json`));
+}
+
+/** Makes an earlier chat the current one, and the current one an earlier one. */
+export function swapChat(file: string, earlier: string) {
+  shelveChat(file);
+  fs.renameSync(earlier, file);
+}
+
+/** Deletes the oldest of the earlier chats if there are too many. */
+export function pruneChats(file: string, max = 50) {
+  for (const chat of byAge(file).slice(max)) fs.rmSync(chat.file, { recursive: true, force: true });
 }

@@ -68,6 +68,12 @@
         "icon": "$(add)"
       },
       {
+        "command": "bonaparte.chats",
+        "title": "Earlier Chats",
+        "category": "Bonaparte",
+        "icon": "$(history)"
+      },
+      {
         "command": "bonaparte.open",
         "title": "Open Chat",
         "category": "Bonaparte",
@@ -82,7 +88,12 @@
         {
           "command": "bonaparte.newChat",
           "when": "view == bonaparte.chat",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "bonaparte.chats",
+          "when": "view == bonaparte.chat",
+          "group": "navigation@2"
         }
       ],
       "editor/title": [

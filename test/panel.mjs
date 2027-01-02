@@ -31,18 +31,35 @@ export async function ollama(t) {
   return { baseUrl: `http://127.0.0.1:${server.address().port}`, requests, replies };
 }
 
+/** VS Code's list. `choose` and `trash` are what the user does. */
+function quickPick() {
+  const on = {};
+  const pick = { items: [], selectedItems: [], open: false, show() { pick.open = true; }, hide() { pick.open = false; on.onDidHide(); }, dispose() {} };
+  for (const name of ['onDidAccept', 'onDidHide', 'onDidTriggerItemButton']) pick[name] = f => { on[name] = f; };
+  pick.choose = i => { pick.selectedItems = [pick.items[i]]; on.onDidAccept(); };
+  pick.trash = i => on.onDidTriggerItemButton({ item: pick.items[i] });
+  return pick;
+}
+
 /** The chat panel's own code, on a stand-in for VS Code that saves files and opens nothing. */
 export function chatPanel(t, root, baseUrl, chatFile) {
   const uri = file => ({ scheme: 'file', fsPath: file, toString: () => file });
   const folder = { uri: uri(root), index: 0 };
+  const shown = { messages: [], pick: undefined }; // What VS Code itself showed, outside the chat page.
   const vscode = {
     EventEmitter: class { listeners = []; event = f => { this.listeners.push(f); }; fire(m) { for (const f of this.listeners) f(m); } },
     Uri: { file: uri, from: uri },
+    ThemeIcon: class {},
     Range: class {},
     WorkspaceEdit: class { replace(u, _, text) { this.apply = () => fs.writeFileSync(u.fsPath, text); } },
     commands: { executeCommand: async () => {} },
     languages: { getDiagnostics: () => [], onDidChangeDiagnostics: () => ({ dispose() {} }) },
-    window: { showTextDocument: async () => {}, tabGroups: { all: [], close: async () => {} } },
+    window: {
+      showInformationMessage: text => { shown.messages.push(text); },
+      showErrorMessage: text => { shown.messages.push(text); },
+      createQuickPick: () => shown.pick = quickPick(),
+      showTextDocument: async () => {}, tabGroups: { all: [], close: async () => {} },
+    },
     workspace: {
       workspaceFolders: [folder],
       getConfiguration: () => ({ get: (key, other) => key === 'baseUrl' ? baseUrl : other }),
@@ -60,5 +77,5 @@ export function chatPanel(t, root, baseUrl, chatFile) {
   chat.newErrors = async () => []; // The real one waits 2 seconds for the editor.
   const posts = [];
   chat.onDidPost(m => { posts.push(m); if (m.type === 'approval') setImmediate(() => chat.receive({ type: 'decide', id: m.id, approved: chat.approve !== false })); });
-  return { chat, posts, last: type => posts.findLast(m => m.type === type), count: type => posts.filter(m => m.type === type).length };
+  return { chat, posts, shown, last: type => posts.findLast(m => m.type === type), count: type => posts.filter(m => m.type === type).length };
 }

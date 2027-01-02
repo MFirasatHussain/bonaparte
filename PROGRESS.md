@@ -3,6 +3,35 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2027-01-02: Earlier chats
+
+**What changed.** A new chat no longer deletes the one before it. A clock button next to **+** at the top of the chat opens a list of the
+earlier chats in this project, newest first, with the first request as the title. Choosing one opens it, and the chat you were in goes to the
+list. The model then knows that chat and no other. A trash can next to each chat deletes it. The newest 50 are kept, and starting a new chat
+deletes older ones. The code is in `src/saved.ts` and `src/extension.ts`.
+
+**Why.** It was first under Next. The list is VS Code's own, which can be searched and needs no new page. Chats can hold parts of
+files, so there had to be a way to delete them now that **+** doesn't. Deleting doesn't ask first.
+
+**Tested.** `npm test` passes. New tests run the panel's own code on a stand-in for VS Code and Ollama: the order and titles, switching, what the
+model gets after a switch, a restart after it, deleting, switching during a request, damaged files, and the limit. Switching in the
+middle of a reply was also tried on the chat page in Chromium: nothing of the chat before it was left.
+
+**Not proven.** It has never run in a real VS Code window, through F5, or on Windows. The button and the list themselves were never seen,
+because only a stand-in for them was used.
+
+**Try by hand.** On the laptop, with Ollama running:
+
+1. `git fetch`, `git switch auto/dev`, `git pull`, `npm install`
+2. Press F5. In the Bonaparte chat of the second window, send `For later: my favourite number is 7261. Just say ok.`
+3. Click **+**, and send `Explain how this project works`.
+4. Click the clock next to **+**. Expect a list with the chat about the number, its date, and a trash can. The chat you are in is not in it.
+5. Choose that chat. Expect it in the panel. Send `What is my favourite number?` The answer should be 7261.
+6. Click the clock again. Expect `Explain how this project works` in the list. Click its trash can. Expect it to go away.
+7. Close the second window and press F5 again. Expect the chat about the number.
+8. Click **+**, send `Explain how this project works`, and choose the other chat from the clock while it is still writing. Expect the reply to stop, and
+   that chat in the list with a part of the reply.
+
 ## 2027-01-01: Keep the last chat
 
 **What changed.** When VS Code reopens a project, the chat panel shows the last chat again, and the model still knows it. A line at

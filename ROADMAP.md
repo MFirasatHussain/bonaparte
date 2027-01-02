@@ -8,7 +8,6 @@ a feature, never as an item of their own. The one exception is the model bench, 
 
 ## Next
 
-- [ ] Keep earlier chats too, and pick one from a list. Now a new chat deletes the one before it.
 - [ ] Undo the last approved edit from the chat.
 - [ ] Attach the open file or the selected lines to a request.
 - [ ] Work with every folder of a workspace, not only the first.
@@ -40,6 +39,7 @@ A model replaces the default only if it solves more tasks and isn't much slower.
 
 ## Done
 
+- [x] Keep earlier chats too, and pick one from a list. The newest 50 for each project. (2027-01-02)
 - [x] Keep the chat when VS Code closes, and reopen it. Only the last one for each project. (2027-01-01)
 - [x] Offer to run the project's tests after a request that changed files. It asks every time and shows the
       output. (2026-12-31)

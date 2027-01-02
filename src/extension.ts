@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { Agent, AgentConfig, AgentEvents, mapPrompt, readMap } from './agent';
 import { Engine, STRONG_CONTEXT, windows } from './engine';
 import { isLocal, MemoryGuard } from './guard';
 import { listModels, preload, unload } from './ollama';
-import { forgetChat, loadChat, Post, record, saveChat } from './saved';
+import { earlierChats, loadChat, Post, pruneChats, record, saveChat, shelveChat, swapChat } from './saved';
 import { failures, runTests, TestCommand, testCommand } from './tests';
 import { Host } from './tools';
 import { Voice } from './voice';
@@ -28,7 +29,7 @@ function settings() {
 
 export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocumentContentProvider, Host {
   private view?: vscode.WebviewView;
-  private readonly agent = new Agent(this);
+  private agent = new Agent(this);
   private running?: { abort: AbortController; done: Promise<void> };
   private readonly approvals = new Map<string, (approved: boolean) => void>();
   private readonly diffs = new Map<string, string>();
@@ -234,7 +235,69 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.TextDocument
     this.posts = [];
     this.reopened = false;
     this.post({ type: 'clear' });
-    if (this.chatFile) forgetChat(this.chatFile);
+    if (!this.chatFile) return;
+    try {
+      shelveChat(this.chatFile);
+      pruneChats(this.chatFile);
+    } catch (e) {
+      void vscode.window.showErrorMessage(`The last chat couldn't be added to your earlier chats. ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  /** Shows the earlier chats of this project, to open or delete one. */
+  chooseChat() {
+    const { chatFile } = this;
+    if (!chatFile) return void vscode.window.showInformationMessage('Bonaparte only keeps chats when a folder is open.');
+    const bin = { iconPath: new vscode.ThemeIcon('trash'), tooltip: 'Delete this chat' };
+    const list = () => earlierChats(chatFile).map(({ file, title, at }) => ({
+      file,
+      label: title.replace(/\s+/g, ' ').slice(0, 100).replace(/\$\([\w~-]+\)/g, '\\$&'), // VS Code would show $(name) as an icon.
+      description: new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
+      buttons: [bin],
+    }));
+    const failed = (e: unknown) => void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+    const items = list();
+    if (!items.length) return void vscode.window.showInformationMessage('There are no earlier chats in this project yet. A chat goes there when you start a new one.');
+    const pick = vscode.window.createQuickPick<typeof items[number]>();
+    pick.placeholder = 'Open an earlier chat';
+    pick.keepScrollPosition = true;
+    pick.items = items;
+    pick.onDidTriggerItemButton(({ item }) => {
+      try {
+        fs.rmSync(item.file, { force: true });
+        pick.items = list();
+        if (!pick.items.length) pick.hide();
+      } catch (e) {
+        failed(e);
+      }
+    });
+    pick.onDidAccept(() => {
+      const [item] = pick.selectedItems;
+      if (!item) return;
+      pick.hide();
+      this.openChat(item.file).catch(failed);
+    });
+    pick.onDidHide(() => pick.dispose());
+    pick.show();
+  }
+
+  /** Goes on with an earlier chat. The current one takes its place in the list. If this throws, the current chat stays open. */
+  private async openChat(file: string) {
+    this.stop();
+    await this.running?.done;
+    const saved = loadChat(file);
+    if (!saved || !this.chatFile) throw new Error("This chat can't be read.");
+    const agent = new Agent(this);
+    agent.restore(saved.agent);
+    swapChat(this.chatFile, file);
+    this.agent = agent;
+    this.edited = false;
+    ({ posts: this.posts, tested: this.tested } = saved);
+    this.nextId = Math.max(this.nextId, saved.nextId);
+    this.reopened = false;
+    this.post({ type: 'clear' });
+    this.showChat();
+    await vscode.commands.executeCommand('bonaparte.chat.focus');
   }
 
   async ask(prompt: string): Promise<void> {
@@ -499,6 +562,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.registerWebviewViewProvider('bonaparte.chat', chat, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.workspace.registerTextDocumentContentProvider(DIFF_SCHEME, chat),
     vscode.commands.registerCommand('bonaparte.newChat', () => chat.newChat()),
+    vscode.commands.registerCommand('bonaparte.chats', () => chat.chooseChat()),
     vscode.commands.registerCommand('bonaparte.open', () => vscode.commands.executeCommand('bonaparte.chat.focus')),
     { dispose: () => { chat.stop(); chat.engine.stop(); chat.guard.rest(); } },
   );
